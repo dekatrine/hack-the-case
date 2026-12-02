@@ -112,7 +112,7 @@ function Debrief({ run, onNext, onBack, onReview, reviewing, reviewError, onStud
     </section>}
     <section className="iv-bubble">
       <h2>{['discovery', 'segmentation'].includes(skeleton.id) ? 'Что показали данные' : 'Что произошло'}</h2>
-      <p>{seed.truth}</p>
+      <p>{/[.!?…]$/.test(seed.truth.trim()) ? seed.truth : `${seed.truth.trim()}.`}</p>
       {seed.example && <p>Точка для сравнения с твоим решением — {seed.example.toLowerCase()}.</p>}
     </section></>}
     {run.configured && <section className="iv-bubble">
@@ -166,7 +166,7 @@ function Debrief({ run, onNext, onBack, onReview, reviewing, reviewError, onStud
     {review && <section className="iv-bubble iv-recheck" aria-label="Повторная проверка"><h2>Проверим через {REVIEW_DAYS} дня</h2>
       <p>Навык «{review.label}» вернётся на главную, когда придёт время повторить.</p>
       <button className="iv-text-button" onClick={() => downloadFile(reviewIcs(review.due, review.label), 'hack-the-case-check.ics')}>Добавить в календарь →</button></section>}
-    <button className="iv-primary" onClick={onNext}>Следующий кейс <ArrowRight size={18}/></button>
+    <button className="iv-primary" onClick={onNext}>Следующий собес <ArrowRight size={18}/></button>
   </>;
 }
 
