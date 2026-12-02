@@ -33,3 +33,4 @@ it('shows the due skill re-check on the home and clears it on start', () => {
   fireEvent.click(screen.getByRole('button', { name: /Не сейчас/ }));
   expect(localStorage.getItem('htc_skill_review_v1')).toBeNull();
 });
+

@@ -3,6 +3,7 @@ import { clearReview, dueReview } from './review.js';
 import React from 'react';
 import { ArrowRight } from 'lucide-react';
 import { readDraft, readRuns } from '../interviews/storage.js';
+import { linksForSkill } from '../learning/skillLinks.js';
 import { skeletonLabel } from '../interviews/engine.js';
 import { readAttempts } from './attempts.js';
 import { skeletons } from '../interviews/engine.js';
@@ -29,13 +30,14 @@ export function Trend({ scores }) {
   </svg>;
 }
 
-export default function Home({ preferred = 'discovery', split = false, onStart, onResume, onProgress, onLibrary }) {
+export default function Home({ preferred = 'discovery', split = false, onStart, onResume, onProgress, onLibrary, onStudy }) {
   const { attempts, summary, rhythm } = useProgress();
   const draft = readDraft();
   const due = dueReview();
   const dueSkeleton = due ? recommendedSkeleton({ weakest: { id: due.skillId } }) : null;
   const skeletonId = summary.weakest ? recommendedSkeleton(summary) : preferred;
   const skeleton = skeletons.find(item => item.id === skeletonId) || skeletons[0];
+  const lesson = summary.weakest ? linksForSkill(summary.weakest.id) : null;
   return <div className="home">
     <div className="home-eyebrow">Сегодня</div>
     <h1>{attempts.length ? 'Следующий собес готов' : 'Начни с первого собеса'}</h1>
@@ -52,6 +54,7 @@ export default function Home({ preferred = 'discovery', split = false, onStart, 
         : 'Интервьюер задаёт вопросы, ты запрашиваешь данные и защищаешь решения. В конце разбор по цитатам из твоих ответов.'}</p>
       {split && !summary.weakest && <p className="home-muted">Времени мало? Собес можно пройти за два захода: ответы сохраняются на 24 часа.</p>}
       <button type="button" className="home-btn" onClick={() => onStart(skeleton.id)}>Начать собес <ArrowRight size={18}/></button>
+      {lesson && onStudy && <button type="button" className="home-link" onClick={() => onStudy(lesson.lessonId)}>Сначала разобрать за 5 минут: урок «{lesson.lessonTitle}»</button>}
     </section>
     {draft && <section className="home-card">
       <div className="home-row"><b>Продолжить</b><span className="home-muted">ход {draft.history.length + 1}</span></div>
