@@ -261,6 +261,12 @@ export default function MvpApp({ initialScreen = 'home' }) {
     window.addEventListener('htc:api-slow', onSlow);
     return () => window.removeEventListener('htc:api-slow', onSlow);
   }, []);
+  // С сервера пришёл прогресс с другого устройства — перечитываем то, что приложение держит в памяти.
+  useEffect(() => {
+    const onSynced = () => { setCases(loadCases()); setProfile(readOnboarding()); setSavedTheory(readSavedTheory()); };
+    window.addEventListener('htc:synced', onSynced);
+    return () => window.removeEventListener('htc:synced', onSynced);
+  }, []);
   const [reviewError, setReviewError] = useState('');
   const [busy, setBusy] = useState('');
   const [hintBusy, setHintBusy] = useState(false);

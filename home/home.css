@@ -12,7 +12,7 @@
 .home-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .home-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .home-grid strong { font-size: 34px; letter-spacing: -.03em; }
-.home-link { border: 0; background: transparent; font: inherit; font-weight: 650; text-decoration: underline; cursor: pointer; min-height: 44px; }
+.home-link { display: inline-flex; align-items: center; gap: 6px; border: 0; background: transparent; font: inherit; font-weight: 650; text-decoration: underline; cursor: pointer; min-height: 44px; }
 .home-trend { width: 100%; height: auto; max-height: 150px; }
 .home-skills { display: grid; gap: 10px; margin-top: 6px; }
 .home-meter { height: 6px; border-radius: 9px; background: #e6e9e4; overflow: hidden; margin-top: 4px; }
@@ -27,3 +27,8 @@
 .home-consent-card { max-width: 520px; max-height: 90vh; overflow: auto; padding: 24px; border: 1px solid #373d40; border-radius: 16px; background: #191c1e; color: #f2f3f2; }
 .home-consent-card h2 { margin: 0 0 12px; }
 .home-consent-card ul { padding-left: 20px; margin: 0 0 12px; display: grid; gap: 8px; line-height: 1.45; }
+.home-transfer-code { display: flex; align-items: baseline; gap: 12px; margin: 8px 0; }
+.home-transfer-code b { font-size: 28px; letter-spacing: .18em; font-variant-numeric: tabular-nums; }
+.home-transfer-form { flex-wrap: wrap; justify-content: flex-start; margin-top: 10px; }
+.home-transfer-form label { flex-basis: 100%; }
+.home-transfer-form input { min-height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--border, #33383d); background: transparent; color: inherit; font: inherit; letter-spacing: .12em; text-transform: uppercase; width: 12ch; }

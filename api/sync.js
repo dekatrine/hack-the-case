@@ -7,12 +7,20 @@
 //
 // Аккаунт анонимный (создаётся автоматически). Перенос на другое
 // устройство — через короткий код (см. getLinkCode / claimLinkCode).
+// Завершённые собесы синхронизируются отдельно (interviews/storage.js).
 
 const TOKEN_KEY = 'htc_token';
 const SYNC_TS_KEY = 'htc_sync_ts';
 
 // Все ключи прогресса приложения. Добавляй сюда новые ключи localStorage.
+const CASES_KEY = 'htc_mvp_cases_v1';
+const THEORY_KEY = 'htc_saved_theory_v1';
 const SYNC_KEYS = [
+  CASES_KEY,
+  'htc_onboarding_v1',
+  'htc_skill_review_v1',
+  THEORY_KEY,
+  'htc_learning_path_v1',
   'pmquest-progress-v1',
   'pmquest-saved-cases-v1',
   'hc_fc_v2',
@@ -37,18 +45,41 @@ function readSnapshot() {
   return JSON.stringify(data);
 }
 
-function applySnapshot(json) {
-  let data;
-  try {
-    data = JSON.parse(json);
-  } catch {
-    return;
-  }
-  for (const [key, value] of Object.entries(data || {})) {
-    if (SYNC_KEYS.includes(key) && typeof value === 'string') {
-      localStorage.setItem(key, value);
+const parse = (value, fallback) => { try { return JSON.parse(value); } catch { return fallback; } };
+const stamp = item => String(item?.updatedAt || item?.createdAt || '');
+
+// Кейсы объединяем по id: кейс, созданный на одном устройстве, не затирает кейс с другого.
+export function mergeValue(key, local, remote) {
+  if (local === null || local === undefined) return remote;
+  if (key === CASES_KEY) {
+    const mine = parse(local, []);
+    const theirs = parse(remote, []);
+    if (!Array.isArray(mine) || !Array.isArray(theirs)) return remote;
+    const byId = new Map(mine.map(item => [item.id, item]));
+    for (const item of theirs) {
+      const current = byId.get(item.id);
+      if (!current || stamp(item) > stamp(current)) byId.set(item.id, item);
     }
+    return JSON.stringify([...byId.values()].sort((a, b) => stamp(b).localeCompare(stamp(a))));
   }
+  if (key === THEORY_KEY) {
+    const union = [...new Set([...parse(local, []), ...parse(remote, [])])];
+    return JSON.stringify(union);
+  }
+  return remote;
+}
+
+// Возвращает true, если что-то в localStorage поменялось.
+function applySnapshot(json) {
+  const data = parse(json, null);
+  let changed = false;
+  for (const [key, value] of Object.entries(data || {})) {
+    if (!SYNC_KEYS.includes(key) || typeof value !== 'string') continue;
+    const local = localStorage.getItem(key);
+    const next = mergeValue(key, local, value);
+    if (next !== local) { localStorage.setItem(key, next); changed = true; }
+  }
+  return changed;
 }
 
 export async function apiFetch(path, options = {}) {
@@ -74,16 +105,25 @@ export async function ensureAuth() {
 export async function pullProgress() {
   const { data, updatedAt } = await apiFetch('/api/progress');
   const localTs = Number(localStorage.getItem(SYNC_TS_KEY) || 0);
+  let changed = false;
   if (data && updatedAt > localTs) {
-    applySnapshot(data);
+    changed = applySnapshot(data);
     localStorage.setItem(SYNC_TS_KEY, String(updatedAt));
   }
-  lastPushedSnapshot = readSnapshot();
+  // После слияния локальная копия может быть полнее серверной — тогда её надо отправить.
+  lastPushedSnapshot = data && !changed && updatedAt > localTs ? readSnapshot() : null;
+  if (changed && typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('htc:synced'));
+  return changed;
 }
 
 export async function pushProgress() {
+  if (readSnapshot() === lastPushedSnapshot) return;
+  // Другое устройство могло записать прогресс позже нас: сначала забираем и сливаем его.
+  const remote = await apiFetch('/api/progress');
+  if (remote.data && remote.updatedAt > Number(localStorage.getItem(SYNC_TS_KEY) || 0) && applySnapshot(remote.data)) {
+    window.dispatchEvent(new CustomEvent('htc:synced'));
+  }
   const snapshot = readSnapshot();
-  if (snapshot === lastPushedSnapshot) return;
   const updatedAt = Date.now();
   await apiFetch('/api/progress', {
     method: 'PUT',
@@ -107,6 +147,7 @@ export async function initSync() {
   try {
     await ensureAuth();
     await pullProgress();
+    await pushProgress();
     startAutoSync();
   } catch {
     // офлайн или backend лежит — работаем на localStorage как раньше
@@ -116,6 +157,8 @@ export async function initSync() {
 // ── Перенос на другое устройство ────────────────────────────────────────
 
 export async function getLinkCode() {
+  await ensureAuth();
+  await pushProgress();
   const { code, expiresIn } = await apiFetch('/api/auth/link-code', { method: 'POST' });
   return { code, expiresIn };
 }
@@ -123,10 +166,11 @@ export async function getLinkCode() {
 export async function claimLinkCode(code) {
   const { token } = await apiFetch('/api/auth/claim-code', {
     method: 'POST',
-    body: JSON.stringify({ code }),
+    body: JSON.stringify({ code: code.trim().toUpperCase() }),
   });
   localStorage.setItem(TOKEN_KEY, token);
-  localStorage.setItem(SYNC_TS_KEY, '0'); // заставляем pull перезаписать локальное
+  localStorage.setItem(SYNC_TS_KEY, '0'); // заставляем pull слить серверный прогресс с локальным
   await pullProgress();
+  await pushProgress();
   return true;
 }
