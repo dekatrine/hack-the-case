@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, Clock3, Lock, X } from 'lucide-react';
 import { api } from '../api/client.js';
 import { track } from '../api/analytics.js';
-import { advance, createRun, currentTurn, optionLabel, plan, skeletons, targetEntry } from './engine.js';
+import { advance, createRun, currentTurn, optionLabel, plan, skeletonLabel, skeletons, targetEntry } from './engine.js';
 import { assessTurn, debrief } from './rubric.js';
 import { linksForSkill } from '../learning/skillLinks.js';
 import { scheduleReview, REVIEW_DAYS } from '../home/review.js';
@@ -179,7 +179,7 @@ function shuffled(list, key) {
   return out;
 }
 
-export default function Interview({ onExit, start: startOptions, onStudy, onRunChange }) {
+export default function Interview({ onExit, onMenu = onExit, start: startOptions, onStudy, onRunChange }) {
   const [runs, setRuns] = useState(() => {
     const draft = readDraft();
     return draft ? [draft, ...readRuns()] : readRuns();
@@ -242,9 +242,12 @@ export default function Interview({ onExit, start: startOptions, onStudy, onRunC
 
   useEffect(() => {
     if (!startOptions) return;
-    if (startOptions.open) {
+    if (startOptions.setup) {
+      openSetup(startOptions.setup === true ? undefined : startOptions.setup);
+    } else if (startOptions.open) {
       const item = runsRef.current.find(entry => entry.id === startOptions.open);
       if (item) setId(item.id);
+      else onMenu?.();
     } else if (startOptions.fromCase) {
       // Собес из сохранённого кейса: условие, данные и развилки берём из него, без нового запроса к ИИ.
       const { result, settings, label } = startOptions.fromCase;
@@ -258,15 +261,23 @@ export default function Interview({ onExit, start: startOptions, onStudy, onRunC
     } else if (startOptions.skeleton) {
       const skeleton = skeletons.find(entry => entry.id === startOptions.skeleton);
       if (skeleton) select(skeleton);
+      else onMenu?.();
     }
   }, []);
 
   // Собес, открытый сразу при входе (с главной или по ссылке), заменяет адрес, а не добавляет шаг в историю.
   const autoOpened = useRef(Boolean(startOptions));
   useEffect(() => {
-    onRunChange?.(id, autoOpened.current);
-    if (id) autoOpened.current = false;
-  }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+    onRunChange?.(id || (setup ? 'new' : null), autoOpened.current);
+    if (id || setup) autoOpened.current = false;
+  }, [id, Boolean(setup)]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Отдельного меню собесов нет: список, черновик и быстрый старт живут в «Практике».
+  const shownSomething = useRef(false);
+  useEffect(() => {
+    if (run || setup) { shownSomething.current = true; return; }
+    if (shownSomething.current || !startOptions) onMenu?.();
+  }, [id, Boolean(run), Boolean(setup)]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     setTurnError('');
@@ -299,7 +310,8 @@ export default function Interview({ onExit, start: startOptions, onStudy, onRunC
   }, [id, run?.status]);
 
   useEffect(() => {
-    if (run?.status !== 'briefing' || run.storyUsage || run.configured) return;
+    const opening = run?.status === 'briefing' || (run?.status === 'active' && run.history.length === 0);
+    if (!opening || run.storyUsage || run.configured) return;
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 2800);
     let mounted = true;
@@ -309,15 +321,20 @@ export default function Interview({ onExit, start: startOptions, onStudy, onRunC
       .then(({ story, usage }) => {
         if (!mounted) return;
         const current = runsRef.current.find(item => item.id === id);
-        if (current?.status === 'briefing') save({ ...current, story, storyUsage: usage });
+        if (current && current.status !== 'finished' && !current.storyUsage) save({ ...current, story, storyUsage: usage });
         setPreparing(false);
       });
     return () => { mounted = false; clearTimeout(timeout); controller.abort(); };
   }, [id, run?.status, Boolean(run?.storyUsage)]);
 
+  // Готовый сценарий начинается сразу с первого вопроса, условие открыто над ним.
   function select(skeleton) {
-    const item = save(createRun(skeleton, previousRuns(runsRef.current)));
+    const current = skeletons.find(entry => entry.id === skeleton.id) || skeleton;
+    const item = save({ ...createRun(current, previousRuns(runsRef.current)), status: 'active' });
     setId(item.id);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+    event('case_started', item);
+    shown(item);
   }
 
   async function generate(settings, directionLabel) {
@@ -462,8 +479,6 @@ export default function Interview({ onExit, start: startOptions, onStudy, onRunC
   const priorData = run?.configured ? run.history
     .map(entry => run.configured.graph[entry.id])
     .filter(step => step?.caseEvidence && step.caseEvidence !== move?.caseEvidence) : [];
-  const finishedRuns = runs.filter(item => item.status === 'finished');
-  const draftRun = runs.find(item => item.status !== 'finished' && item.status !== 'briefing' && item.history.length > 0 && Date.now() - item.updatedAt < 24 * 3600 * 1000);
   const remaining = run?.configured ? configuredRemaining(run) : run?.queue.length;
   const rawOptions = move?.options === 'segments' ? run.seed.groups : move?.options;
   // Порядок вариантов зависит от попытки и хода, а не от того, какой из них верный.
@@ -472,38 +487,8 @@ export default function Interview({ onExit, start: startOptions, onStudy, onRunC
   return <div className="iv-shell"><div className="iv-panel">
     {saveError && <p role="alert" className="iv-warning">Не удалось сохранить историю в браузере.</p>}
     {setup && <InterviewSetup presets={skeletons} onPreset={skeleton => { setSetup(null); select(skeleton); }} initial={setup} busy={generating} error={generationError} onGenerate={generate} onBack={() => setSetup(null)}/>}
-    {!run && !setup && <>
-      <button className="iv-text-button" onClick={onExit}><ArrowLeft size={18}/> Практика</button>
-      <h1 ref={heading} tabIndex={-1}>Кейс-интервью</h1>
-      {draftRun && <section className="iv-menu iv-resume">
-        <h2>Продолжить собес</h2>
-        <button type="button" className="iv-card" onClick={() => open(draftRun)}>
-          <span><strong>{draftRun.configured ? draftRun.skeleton.title : draftRun.skeleton.label}</strong><small>Ход {draftRun.history.length + 1} · {draftRun.seed.industry.split(' / ').at(-1)}</small></span><ArrowRight size={17}/>
-        </button>
-      </section>}
-      <section className="iv-menu iv-new-interview">
-        <h2>Новое интервью</h2>
-        <button type="button" className="iv-primary" onClick={() => openSetup()}>
-          Настроить своё интервью <ArrowRight size={18}/>
-        </button>
-        <div className="iv-ready" aria-label="Готовые сценарии">
-          {skeletons.map(skeleton => <button type="button" className="iv-card" key={skeleton.id} onClick={() => select(skeleton)}>
-            <span><strong>{skeleton.label}</strong><small>Около {skeleton.minutes} мин</small></span><ArrowRight size={17}/>
-          </button>)}
-        </div>
-      </section>
-      {finishedRuns.length > 0 && <details className="iv-menu iv-review-history">
-        <summary>Прошлые разборы <span>{finishedRuns.length}</span></summary>
-        <div className="iv-ready">
-          {finishedRuns.map(item => <button type="button" className="iv-card" key={item.id} onClick={() => open(item)}>
-            <span><strong>{item.configured ? item.skeleton.title : item.skeleton.label}</strong><small>{item.seed.industry.split(' / ').at(-1)}</small></span>
-            <ArrowRight size={17}/>
-          </button>)}
-        </div>
-      </details>}
-    </>}
     {run?.status === 'briefing' && <>
-      <button className="iv-text-button" onClick={leave}><ArrowLeft size={18}/> Интервью</button>
+      <button className="iv-text-button" onClick={leave}><ArrowLeft size={18}/> Практика</button>
       <h1 ref={heading} tabIndex={-1}>{run.skeleton.title}</h1>
       <div className="iv-person"><span>{run.seed.profile[0]}</span><div><strong>{run.seed.profile}</strong><small>Интервьюер · {run.seed.industry}</small></div></div>
       <InterviewBrief run={run}/>
@@ -516,7 +501,7 @@ export default function Interview({ onExit, start: startOptions, onStudy, onRunC
       <button className="iv-primary" onClick={start} disabled={preparing && !run.configured}>Начать интервью <ArrowRight size={18}/></button>
     </>}
     {run?.status === 'active' && move && <>
-      <div className="iv-progress"><button aria-label="Выйти из интервью" onClick={() => run.history.length ? setConfirmLeave(true) : leave()}><X size={18}/></button><strong>Ход {run.history.length + 1} из {run.history.length + remaining}</strong><span aria-label="Осталось времени"><Clock3 size={15}/> {clock}</span></div>
+      <div className="iv-progress"><button aria-label="Выйти из интервью" onClick={() => run.history.length ? setConfirmLeave(true) : leave()}><X size={18}/></button><strong>Ход {run.history.length + 1}</strong><span aria-label="Осталось времени"><Clock3 size={15}/> {clock}</span></div>
       {confirmLeave && <div className="iv-bubble iv-confirm" role="alertdialog" aria-label="Выйти из собеса?">
         <h2>Выйти из собеса?</h2>
         <p className="iv-muted">Ответы сохранятся на 24 часа. Продолжишь с хода {run.history.length + 1}.</p>
@@ -525,7 +510,7 @@ export default function Interview({ onExit, start: startOptions, onStudy, onRunC
       </div>}
       <div className="iv-phase-status"><span>Фаза {phaseIndex + 1} из {run.skeleton.phases.length} · {run.skeleton.phases[phaseIndex].label}</span><div aria-hidden="true">{run.skeleton.phases.map((phase, i) => <i className={i <= phaseIndex ? 'iv-phase-on' : ''} key={phase.id}/>)}</div></div>
       <div className="iv-turn-context">
-        <InterviewCondition key={move.id} run={run}/>
+        <InterviewCondition key={move.id} run={run} open={run.history.length === 0 && !run.configured}/>
       </div>
       {seconds === 0 && <p className="iv-muted">Плановое время вышло. Можно закончить без штрафа.</p>}
       {(run.lastReply || run.answers?.length > 0) && <div className="iv-bubble iv-answers" role="status" aria-label="Ответ интервьюера">

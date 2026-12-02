@@ -8,6 +8,13 @@ export const plan = skeleton => skeleton.phases.flatMap(phase => phase.turns.map
 
 const currentPlans = new Map(skeletons.map(skeleton => [skeleton.id, new Map(plan(skeleton).map(turn => [turn.id, turn]))]));
 
+// Название направления всегда берём из текущего сценария: в старых сохранённых собесах лежат прежние названия.
+export function skeletonLabel(run) {
+  if (!run?.skeleton) return '';
+  if (run.configured) return run.skeleton.title;
+  return skeletons.find(item => item.id === run.skeleton.id)?.label || run.skeleton.label;
+}
+
 export function currentTurn(run) {
   const move = run?.queue[0];
   if (!move) return move;

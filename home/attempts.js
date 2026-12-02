@@ -1,5 +1,6 @@
 import { debrief } from '../interviews/rubric.js';
 import { readRuns } from '../interviews/storage.js';
+import { skeletonLabel } from '../interviews/engine.js';
 
 export const CASES_KEY = 'htc_mvp_cases_v1';
 
@@ -20,7 +21,7 @@ export function collectAttempts(runs, cases) {
     try { score = run.configured ? finite(run.review?.score?.final) : debrief(run).final; } catch { score = null; }
     return {
       id: `interview:${run.id}`, kind: 'interview', ref: run.id, at: run.updatedAt || run.createdAt || 0, score,
-      title: run.configured ? run.skeleton.title : run.skeleton.label, skeletonId: run.skeleton.id, run,
+      title: skeletonLabel(run), skeletonId: run.skeleton.id, run,
     };
   });
   const practice = cases.flatMap(item => item.attempts.map((attempt, index) => ({

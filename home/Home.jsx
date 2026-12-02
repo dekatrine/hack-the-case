@@ -3,6 +3,7 @@ import { clearReview, dueReview } from './review.js';
 import React from 'react';
 import { ArrowRight } from 'lucide-react';
 import { readDraft, readRuns } from '../interviews/storage.js';
+import { skeletonLabel } from '../interviews/engine.js';
 import { readAttempts } from './attempts.js';
 import { skeletons } from '../interviews/engine.js';
 import { recommendedSkeleton, summarize, weeklyRhythm } from './progress.js';
@@ -54,7 +55,7 @@ export default function Home({ preferred = 'discovery', split = false, onStart, 
     </section>
     {draft && <section className="home-card">
       <div className="home-row"><b>Продолжить</b><span className="home-muted">ход {draft.history.length + 1}</span></div>
-      <p className="home-muted">{draft.configured ? draft.skeleton.title : draft.skeleton.label} · {draft.seed.industry.split(' / ').at(-1)}</p>
+      <p className="home-muted">{skeletonLabel(draft)} · {draft.seed.industry.split(' / ').at(-1)}</p>
       <button type="button" className="home-btn home-ghost" onClick={() => onResume(draft.id)}>Продолжить</button>
     </section>}
     <div className="home-grid">

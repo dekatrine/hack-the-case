@@ -49,7 +49,7 @@ describe('MVP core flow', () => {
       evaluation: JSON.stringify({ summary: 'Разбор', topTips: [feedback] }),
     });
     render(<MvpApp initialScreen="library"/>);
-    fireEvent.click(screen.getByRole('button', { name: 'Новый кейс' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Сгенерировать кейс' }));
     await screen.findByLabelText('02 / Отрасль');
     fireEvent.click(screen.getByRole('button', { name: /Падение заказов из поиска/ }));
     expect(api.generate).not.toHaveBeenCalled();

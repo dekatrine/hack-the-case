@@ -17,7 +17,7 @@ it('shows onboarding once, then the home with a recommended interview', () => {
   fireEvent.click(screen.getByRole('radio', { name: /Ещё не ходил/ })); next();
   fireEvent.click(screen.getByRole('radio', { name: /До 15 минут/ })); next();
   expect(screen.getByText('Начни с первого собеса')).toBeTruthy();
-  expect(screen.getByText(/Диагностика метрики/)).toBeTruthy();
+  expect(screen.getByText(/Аналитика и метрики/)).toBeTruthy();
   expect(screen.getByText(/за два захода/)).toBeTruthy();
   cleanup();
   render(<MvpApp/>);

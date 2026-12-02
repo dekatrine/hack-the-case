@@ -13,7 +13,8 @@ import { guideCaseRoute } from './cases/caseWriting.js';
 import CaseFlow from './CaseFlow.jsx';
 import Interview from './interviews/Interview.jsx';
 import { parseRoute, routePath } from './lib/route.js';
-import { readRuns } from './interviews/storage.js';
+import { readDraft, readRuns } from './interviews/storage.js';
+import { skeletonLabel, skeletons } from './interviews/engine.js';
 import { CASES_KEY } from './home/attempts.js';
 import Home from './home/Home.jsx';
 import Progress from './home/Progress.jsx';
@@ -140,33 +141,53 @@ function Review({ value, score }) {
     ))}
   </>;
 }
-function InterviewEntry({ onOpen, onOpenRun, showList }) {
+function InterviewEntry({ onSetup, onStart, onOpenRun }) {
   let finished = [];
   try { finished = readRuns(); } catch { finished = []; }
+  const draft = readDraft();
+  const resumable = draft && draft.history?.length > 0 ? draft : null;
   const last = finished[0];
   let score = null;
   try { score = last && !last.configured ? debrief(last).final : null; } catch { score = null; }
   return <>
-    <button type="button" className="mvp-starter mvp-search-starter" onClick={onOpen}>
-      <span className="mvp-starter-tag">Собеседование<ArrowUpRight size={17}/></span>
-      <b>{finished.length ? 'Пройти ещё одно собеседование' : 'Пройти кейс как собеседование'}</b>
+    <div className="mvp-page-heading"><div><div className="clean-eyebrow">Твоя практика</div><h1>Собесы</h1>
+      <p className="mvp-lead">Интервьюер задаёт вопросы, ты запрашиваешь данные и защищаешь решение. Каждый раз новый кейс.</p></div></div>
+    {resumable && <button type="button" className="mvp-starter mvp-search-starter mvp-resume" onClick={() => onOpenRun(resumable.id)}>
+      <span className="mvp-starter-tag">Продолжить собес · ход {resumable.history.length + 1}<ArrowUpRight size={17}/></span>
+      <b>{skeletonLabel(resumable)}</b>
+      <p>{resumable.seed.industry.split(' / ').at(-1)}. Ответы хранятся 24 часа.</p>
+    </button>}
+    <button type="button" className="mvp-starter mvp-search-starter" onClick={onSetup}>
+      <span className="mvp-starter-tag">Новый собес<ArrowUpRight size={17}/></span>
+      <b>{finished.length ? 'Пройти ещё один собес' : 'Пройти кейс как собеседование'}</b>
       <p>{finished.length
-        ? `Пройдено: ${finished.length}${score !== null ? `. Последний результат: ${score}/100` : ''}. Каждый раз новый кейс.`
+        ? `Пройдено: ${finished.length}${score !== null ? `. Последний результат: ${score}/100` : ''}. Выбери направление, отрасль и сложность.`
         : 'Интервьюер задаёт вопросы, ты запрашиваешь данные и защищаешь решения. В конце разбор с цитатами из твоих ответов.'}</p>
     </button>
-    {showList && finished.length > 0 && <div className="mvp-interview-list">
+    <h2 className="mvp-section-title">Готовые сценарии</h2>
+    <div className="mvp-interview-list mvp-ready-list" aria-label="Готовые сценарии">
+      {skeletons.map(skeleton => <button type="button" className="mvp-starter" key={skeleton.id} onClick={() => onStart(skeleton.id)}>
+        <span className="mvp-starter-tag">{skeleton.label} · около {skeleton.minutes} мин<ArrowUpRight size={17}/></span>
+        <b>{skeleton.title}</b>
+      </button>)}
+    </div>
+    {finished.length > 0 && <><h2 className="mvp-section-title">Прошлые собесы</h2>
+    <div className="mvp-interview-list">
       {finished.slice(0, 5).map(run => {
         let value = null;
         try { value = run.configured ? run.review?.score?.final ?? null : debrief(run).final; } catch { value = null; }
         return <button type="button" className="mvp-starter" key={run.id} onClick={() => onOpenRun(run.id)}>
           <span className="mvp-starter-tag">Собес · {new Date(run.updatedAt).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })}{value !== null ? ` · ${value}/100` : ''}<ArrowUpRight size={17}/></span>
-          <b>{run.configured ? run.skeleton.title : run.skeleton.label}</b>
+          <b>{skeletonLabel(run)}</b>
           <p>{run.seed.industry.split(' / ').at(-1)}</p>
         </button>;
       })}
-    </div>}
+    </div></>}
   </>;
 }
+
+// /interview/new — настройка нового собеса, /interview/<id> — конкретный собес.
+const startFor = runId => runId === 'new' ? { setup: true } : runId ? { open: runId } : null;
 
 export default function MvpApp({ initialScreen = 'home' }) {
   const [savedTheory, setSavedTheory] = useState(readSavedTheory);
@@ -187,7 +208,7 @@ export default function MvpApp({ initialScreen = 'home' }) {
     return route;
   });
   const [screen, setScreen] = useState(initialRoute.screen);
-  const [interviewStart, setInterviewStart] = useState(() => initialRoute.runId ? { open: initialRoute.runId } : null);
+  const [interviewStart, setInterviewStart] = useState(() => startFor(initialRoute.runId));
   const [interviewRun, setInterviewRun] = useState(initialRoute.runId || null);
   const [interviewKey, setInterviewKey] = useState(0);
   const [libFilter, setLibFilter] = useState(() => { if (initialRoute.tab) return initialRoute.tab; try { return loadCases().length > 0 || readRuns().length === 0 ? 'self' : 'interview'; } catch { return 'self'; } });
@@ -221,7 +242,7 @@ export default function MvpApp({ initialScreen = 'home' }) {
       if (route.tab) setLibFilter(route.tab);
       if (route.caseId && known) { setSelected(route.caseId); setAttemptIndex(null); }
       if (route.screen === 'interviews') {
-        setInterviewStart(route.runId ? { open: route.runId } : null);
+        setInterviewStart(startFor(route.runId));
         setInterviewRun(route.runId || null);
         setInterviewKey(key => key + 1);
       }
@@ -434,7 +455,7 @@ export default function MvpApp({ initialScreen = 'home' }) {
   };
   const hasChanges = active && hasAttemptChanges(active, attempts.at(-1));
 
-  if (screen === 'interviews') return <Interview key={interviewKey} start={interviewStart} onRunChange={(runId, auto) => { replaceNext.current = auto; setInterviewRun(runId || null); }} onExit={() => { setInterviewStart(null); setInterviewRun(null); go('home'); }} onStudy={(target, params = {}) => { setInterviewStart(null); setInterviewRun(null); setStudyLesson(params.lessonId || null); if (params.chapter) setBookChapter(params.chapter); if (target === 'cards') setTheorySavedOnly(false); go(target); }}/>;
+  if (screen === 'interviews') return <Interview key={interviewKey} start={interviewStart} onRunChange={(runId, auto) => { replaceNext.current = auto; setInterviewRun(runId || null); }} onMenu={() => { setInterviewStart(null); setInterviewRun(null); setLibFilter('interview'); go('library'); }} onExit={() => { setInterviewStart(null); setInterviewRun(null); go('home'); }} onStudy={(target, params = {}) => { setInterviewStart(null); setInterviewRun(null); setStudyLesson(params.lessonId || null); if (params.chapter) setBookChapter(params.chapter); if (target === 'cards') setTheorySavedOnly(false); go(target); }}/>;
 
   return <div className="mvp-app">
     <Consent/>
@@ -444,7 +465,7 @@ export default function MvpApp({ initialScreen = 'home' }) {
         <button aria-current={screen === 'home' || screen === 'progress' ? 'page' : undefined} disabled={!!busy} onClick={() => go('home')}>Главная</button>
         <button aria-current={screen === 'library' ? 'page' : undefined} disabled={!!busy} onClick={() => go('library')}>Практика</button>
         <button aria-current={['learning', 'cards', 'theory'].includes(screen) ? 'page' : undefined} disabled={!!busy} onClick={() => go('learning')}>Учёба</button>
-        <Button variant="accent" size="sm" disabled={!!busy} onClick={() => go('generate')}>Новый кейс</Button>
+        <Button variant="accent" size="sm" disabled={!!busy} onClick={() => { setInterviewStart({ setup: true }); go('interviews'); }}>Новый собес</Button>
       </nav>
     </header>
     <main className={`mvp-main mvp-screen-${screen}`}>
@@ -465,7 +486,7 @@ export default function MvpApp({ initialScreen = 'home' }) {
         {[['interview', 'Собесы'], ['self', 'Кейсы'], ['history', 'История']].map(([key, label]) => <button type="button" key={key} aria-pressed={libFilter === key} onClick={() => setLibFilter(key)}>{label}</button>)}
       </div>}
       {screen === 'library' && libFilter === 'history' && <Progress onStart={id => { setInterviewStart({ skeleton: id }); go('interviews'); }}/>}
-      {screen === 'library' && libFilter === 'interview' && <InterviewEntry onOpen={() => go('interviews')} onOpenRun={id => { setInterviewStart({ open: id }); go('interviews'); }} showList/>}
+      {screen === 'library' && libFilter === 'interview' && <InterviewEntry onSetup={() => { setInterviewStart({ setup: true }); go('interviews'); }} onStart={id => { setInterviewStart({ skeleton: id }); go('interviews'); }} onOpenRun={id => { setInterviewStart({ open: id }); go('interviews'); }}/>}
       {screen === 'library' && libFilter === 'self' && (cases.length === 0 ? <>
         <div className="mvp-page-heading"><div><div className="clean-eyebrow">Твоя практика</div>
         <h1>Мои кейсы<span className="mvp-count">{String(cases.length).padStart(2, '0')}</span></h1>
@@ -490,11 +511,6 @@ export default function MvpApp({ initialScreen = 'home' }) {
           <p className="mvp-storage-note">Здесь появятся твои кейсы, черновики и разборы. Они сохраняются в этом браузере.</p>
         </> : <CaseLibrary cases={cases} interviewTypes={INTERVIEWS} onOpen={open} onNew={() => go('generate')} onArchive={archive} onRetry={retryCase} onLearn={() => go('learning')} onInterview={startInterviewFor}/>)}
       {screen === 'generate' && <>
-        <button type="button" className="mvp-starter mvp-search-starter" onClick={() => go('interviews')}>
-          <span className="mvp-starter-tag">Кейс-интервью<ArrowUpRight size={17}/></span>
-          <b>Пройти интервью</b>
-          <p>Запрашивай данные, защищай решения и получай разбор по ходу интервью.</p>
-        </button>
         <div className="mvp-page-heading"><div><div className="clean-eyebrow">Новая тренировка</div><h1>Настрой свой кейс</h1>
         <p className="mvp-lead"><strong>Тренируйся на новых задачах сколько угодно.</strong> Как на собеседовании: знакомый навык, новая ситуация, другие данные и вопросы.</p></div><div className="mvp-flow"><b>01 Кейс</b><ArrowRight size={14}/><span>02 Решение</span><ArrowRight size={14}/><span>03 Разбор</span></div></div>
         <button type="button" className="mvp-starter mvp-search-starter" disabled={!!busy} onClick={startSearchDiagnostic}>

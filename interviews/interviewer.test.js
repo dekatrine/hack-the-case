@@ -94,3 +94,15 @@ describe('реакция на ответ', () => {
     expect(next.map[0].quote.endsWith('…')).toBe(true);
   });
 });
+
+it('вопрос с вариантами не повторяет правильный вариант', () => {
+  const words = text => new Set(text.toLowerCase().match(/[а-яё]{5,}/g) || []);
+  for (const item of skeletons) {
+    for (const turn of plan(item)) {
+      if (!Array.isArray(turn.options) || turn.justify) continue;
+      const right = words(turn.optionLabels?.[0] || turn.options[0]);
+      const shared = [...words(turn.prompt)].filter(word => right.has(word) && !['спросишь', 'команды'].includes(word));
+      expect(shared.length, `${item.id}/${turn.id}: ${shared}`).toBeLessThanOrEqual(1);
+    }
+  }
+});
