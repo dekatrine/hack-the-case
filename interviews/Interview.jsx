@@ -179,7 +179,7 @@ function shuffled(list, key) {
   return out;
 }
 
-export default function Interview({ onExit, start: startOptions, onStudy }) {
+export default function Interview({ onExit, start: startOptions, onStudy, onRunChange }) {
   const [runs, setRuns] = useState(() => {
     const draft = readDraft();
     return draft ? [draft, ...readRuns()] : readRuns();
@@ -260,6 +260,13 @@ export default function Interview({ onExit, start: startOptions, onStudy }) {
       if (skeleton) select(skeleton);
     }
   }, []);
+
+  // Собес, открытый сразу при входе (с главной или по ссылке), заменяет адрес, а не добавляет шаг в историю.
+  const autoOpened = useRef(Boolean(startOptions));
+  useEffect(() => {
+    onRunChange?.(id, autoOpened.current);
+    if (id) autoOpened.current = false;
+  }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     setTurnError('');
@@ -426,7 +433,7 @@ export default function Interview({ onExit, start: startOptions, onStudy }) {
     if (current.queue[0]?.id !== move.id) return;
     const elapsed = started.current === null ? 0 : Date.now() - started.current;
     const item = advance(current, current.draft, current.choice, elapsed);
-    if (item.requestError) { setTurnError(item.requestError); return; }
+    if (item.requestError) { save({ ...item, requestError: '' }); setTurnError(item.requestError); return; }
     if (item === current) return;
     started.current = document.hidden ? null : Date.now();
     setSessionSeconds(0);
@@ -521,14 +528,18 @@ export default function Interview({ onExit, start: startOptions, onStudy }) {
         <InterviewCondition key={move.id} run={run}/>
       </div>
       {seconds === 0 && <p className="iv-muted">Плановое время вышло. Можно закончить без штрафа.</p>}
-      {run.lastReply && <div className="iv-bubble" role="status">{run.lastReply}</div>}
-      {run.history.at(-1)?.opened.length > 0 && <p className="iv-feedback" role="status"><Check size={16}/> Улика открыта и добавлена в карту</p>}
+      {(run.lastReply || run.answers?.length > 0) && <div className="iv-bubble iv-answers" role="status" aria-label="Ответ интервьюера">
+        <div className="iv-who"><span aria-hidden="true">{run.seed.profile[0]}</span><small>{run.seed.profile} · отвечает</small></div>
+        {[run.lastReply, ...(run.answers || [])].filter(Boolean).map(answer => <p key={answer}>{answer}</p>)}
+      </div>}
+      {run.history.at(-1)?.opened.length > 0 && <p className="iv-feedback" role="status"><Check size={16}/> {run.dataNote || 'Улика открыта и добавлена в карту'}</p>}
       {run.history.at(-1)?.assessment?.error && <p className="iv-warning" role="status">{run.history.at(-1).assessment.error}</p>}
       <div className={move.kind === 'CHALLENGE' ? 'iv-bubble iv-challenge' : 'iv-bubble'}>
         {['ASK', 'DATA', 'DEMAND'].includes(move.kind) && <div className="iv-who"><span aria-hidden="true">{run.seed.profile[0]}</span><small>{run.seed.profile} · интервьюер</small></div>}
         {['CHALLENGE', 'CLARIFY'].includes(move.kind) && <span className="iv-tag">Уточнение интервьюера</span>}
         {move.kind === 'TWIST' && <span className="iv-tag">Новое условие</span>}
-        {selected && <blockquote>{selected.value !== selected.quote && !selected.quote.startsWith(selected.value.replace(/…$/, '')) && <strong>{selected.value} · </strong>}«{selected.quote}»</blockquote>}
+        {run.lastReaction && <p className="iv-reaction">{run.lastReaction}</p>}
+        {selected && (move.kind === 'CHALLENGE' || run.configured) && <p className="iv-ref">Твой ответ · {selected.label}: {selected.value}</p>}
         {move.kind === 'TWIST' && !run.configured && <p>{run.seed.twist}</p>}
         <h1 className="iv-question" ref={heading} tabIndex={-1}>{move.prompt}</h1>
         {move.answerFormat && <p className="iv-answer-format" id="iv-answer-format">
@@ -555,7 +566,7 @@ export default function Interview({ onExit, start: startOptions, onStudy }) {
         </label>}
         {turnError && <p role="alert" className="iv-warning">{turnError}</p>}
         {run.hints[move.id] ? <p className="iv-hint">{move.hint} <small>−1 балл к итогу</small></p>
-          : move.kind !== 'CLARIFY' && (!run.configured || (move.hint && move.hint !== move.answerFormat)) && <button className="iv-text-button" type="button" onClick={useHint}>Не знаю, с чего начать</button>}
+          : (!run.configured ? move.hint : move.kind !== 'CLARIFY' && move.hint && move.hint !== move.answerFormat) && <button className="iv-text-button" type="button" onClick={useHint}>Подсказка · −1 балл</button>}
         <button className="iv-primary" type="submit" disabled={move.justify ? !run.choice || !run.draft.trim() : !run.choice && !run.draft.trim()}>
           {move.kind === 'DEMAND' ? 'Завершить интервью' : move.kind === 'DATA' && move.evidence ? 'Запросить данные' : options && !move.justify ? (run.configured ? 'Подтвердить выбор' : 'Спросить') : 'Ответить'} <ArrowRight size={18}/>
         </button>

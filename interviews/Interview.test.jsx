@@ -105,7 +105,7 @@ it('creates a configured interview, opens the selected evidence and evaluates on
   click('Подтвердить выбор');
   expect(screen.getByRole('region', { name: 'Данные по твоему запросу' }).textContent).toContain('120 человек');
   expect(screen.queryByText('В мобильном приложении оплатили 20%.')).toBeNull();
-  expect(screen.getByText('«По этапам»')).toBeTruthy();
+  expect(screen.getByText(/Твой ответ · .*По этапам/)).toBeTruthy();
 
   expect(readRuns()).toEqual([]);
   answer('До оплаты дошли сто двадцать покупателей из корзины.');

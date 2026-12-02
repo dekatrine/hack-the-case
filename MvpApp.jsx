@@ -12,6 +12,7 @@ import { hasStory, storyPath, storyAnswers } from './cases/storyPath.js';
 import { guideCaseRoute } from './cases/caseWriting.js';
 import CaseFlow from './CaseFlow.jsx';
 import Interview from './interviews/Interview.jsx';
+import { parseRoute, routePath } from './lib/route.js';
 import { readRuns } from './interviews/storage.js';
 import { CASES_KEY } from './home/attempts.js';
 import Home from './home/Home.jsx';
@@ -179,11 +180,55 @@ export default function MvpApp({ initialScreen = 'home' }) {
     catch { setTheoryError('Не удалось сохранить материал в браузере. Попробуй ещё раз.'); }
   };
   const [cases, setCases] = useState(loadCases);
-  const [screen, setScreen] = useState(initialScreen);
-  const [interviewStart, setInterviewStart] = useState(null);
-  const [libFilter, setLibFilter] = useState(() => { try { return loadCases().length > 0 || readRuns().length === 0 ? 'self' : 'interview'; } catch { return 'self'; } });
+  // Стартовый экран берём из адреса, если его не задали явно (тесты и встраивание).
+  const [initialRoute] = useState(() => {
+    const route = initialScreen === 'home' && typeof window !== 'undefined' ? parseRoute(window.location.pathname) : { screen: initialScreen };
+    if (['solve', 'review'].includes(route.screen) && !loadCases().some(item => item.id === route.caseId)) return { screen: 'library', tab: 'self' };
+    return route;
+  });
+  const [screen, setScreen] = useState(initialRoute.screen);
+  const [interviewStart, setInterviewStart] = useState(() => initialRoute.runId ? { open: initialRoute.runId } : null);
+  const [interviewRun, setInterviewRun] = useState(initialRoute.runId || null);
+  const [interviewKey, setInterviewKey] = useState(0);
+  const [libFilter, setLibFilter] = useState(() => { if (initialRoute.tab) return initialRoute.tab; try { return loadCases().length > 0 || readRuns().length === 0 ? 'self' : 'interview'; } catch { return 'self'; } });
   const [profile, setProfile] = useState(readOnboarding);
-  const [selected, setSelected] = useState(null);
+  const [selected, setSelected] = useState(initialRoute.caseId || null);
+  const routeReady = useRef(false);
+  const fromHistory = useRef(false);
+  const lastPath = useRef(null);
+  const replaceNext = useRef(false);
+  useEffect(() => {
+    const path = routePath({ screen, tab: libFilter, caseId: selected, runId: interviewRun });
+    if (fromHistory.current || !routeReady.current) {
+      fromHistory.current = false;
+      routeReady.current = true;
+      if (window.location.pathname !== path) window.history.replaceState(null, '', path);
+    } else if (window.location.pathname !== path) {
+      // Собес получил номер — это тот же шаг, а не новая страница в истории.
+      const sameStep = replaceNext.current && lastPath.current === '/interview' && path.startsWith('/interview/');
+      replaceNext.current = false;
+      window.history[sameStep ? 'replaceState' : 'pushState'](null, '', path);
+    }
+    lastPath.current = path;
+  }, [screen, libFilter, selected, interviewRun]);
+  useEffect(() => {
+    const onPop = () => {
+      const route = parseRoute(window.location.pathname);
+      const known = !['solve', 'review'].includes(route.screen) || loadCases().some(item => item.id === route.caseId);
+      fromHistory.current = true;
+      setError(''); setReviewError('');
+      setScreen(known ? route.screen : 'library');
+      if (route.tab) setLibFilter(route.tab);
+      if (route.caseId && known) { setSelected(route.caseId); setAttemptIndex(null); }
+      if (route.screen === 'interviews') {
+        setInterviewStart(route.runId ? { open: route.runId } : null);
+        setInterviewRun(route.runId || null);
+        setInterviewKey(key => key + 1);
+      }
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
   const [attemptIndex, setAttemptIndex] = useState(null);
   const [config, setConfig] = useState(null);
   const [configError, setConfigError] = useState('');
@@ -389,7 +434,7 @@ export default function MvpApp({ initialScreen = 'home' }) {
   };
   const hasChanges = active && hasAttemptChanges(active, attempts.at(-1));
 
-  if (screen === 'interviews') return <Interview start={interviewStart} onExit={() => { setInterviewStart(null); go('home'); }} onStudy={(target, params = {}) => { setInterviewStart(null); setStudyLesson(params.lessonId || null); if (params.chapter) setBookChapter(params.chapter); if (target === 'cards') setTheorySavedOnly(false); go(target); }}/>;
+  if (screen === 'interviews') return <Interview key={interviewKey} start={interviewStart} onRunChange={(runId, auto) => { replaceNext.current = auto; setInterviewRun(runId || null); }} onExit={() => { setInterviewStart(null); setInterviewRun(null); go('home'); }} onStudy={(target, params = {}) => { setInterviewStart(null); setInterviewRun(null); setStudyLesson(params.lessonId || null); if (params.chapter) setBookChapter(params.chapter); if (target === 'cards') setTheorySavedOnly(false); go(target); }}/>;
 
   return <div className="mvp-app">
     <Consent/>

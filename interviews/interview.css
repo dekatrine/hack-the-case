@@ -159,3 +159,8 @@ button.iv-card:hover { border-color: var(--iv-lime); }
 /* Link-style actions inside debrief blocks: left-aligned, one per line, comfortable tap height. */
 .iv-study-links { display: grid; justify-items: start; gap: 4px; }
 .iv-study .iv-text-button, .iv-recheck .iv-text-button { min-height: 40px; padding: 0; text-align: left; color: var(--lime, #d4ff3a); font-weight: 600; }
+
+/* Живой интервьюер: ответы на вопросы, реакция на ответ, ссылка на прошлый ответ. */
+.iv-answers p { margin: 6px 0 0; }
+.iv-reaction { margin: 0 0 8px; color: var(--iv-muted); font-size: 15px; }
+.iv-ref { margin: 0 0 8px; padding-left: 10px; border-left: 2px solid var(--iv-lime); color: var(--iv-muted); font-size: 13px; }

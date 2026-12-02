@@ -17,6 +17,11 @@ const twists = [
   ['priority', 'Команда просит сохранить текущую выручку, даже если рост замедлится.'],
 ];
 const traps = ['partial', 'confounder', 'tracking'];
+// Факты о бизнесе, которыми интервьюер отвечает на вопросы кандидата. Скрытую причину они не выдают.
+const businessFacts = [
+  [18, 1800, 24], [9.6, 3200, 5], [6.2, 1500, 12], [42, 2100, 9], [3.1, 2500, 6],
+  [7.4, 450, 30], [4.8, 399, 8], [1.9, 24000, 4], [12.5, 14000, 2], [2.2, 1200, 10],
+];
 const names = ['Марина Орлова', 'Саша Волкова', 'Алексей Соколов'];
 const pp = value => value.toLocaleString('ru-RU', { maximumFractionDigits: 2 });
 const percent = (value, digits = 2) => value.toLocaleString('ru-RU', { maximumFractionDigits: digits }) + '%';
@@ -152,9 +157,21 @@ function makeSeed(skeleton, axes) {
       discount: 'Со скидкой 10% доля повторных покупок выросла на 1 процентный пункт, а с заказа стали зарабатывать меньше.',
       competitors: 'У двух конкурентов легко найти прошлую покупку из истории. У нашего продукта история спрятана глубже.',
       test: 'Главная метрика — доля оформивших заказ среди всех зашедших. Тест шёл две недели, пользователей делили между контролем и вариантом по плану поровну.',
+      leverage: strategy ? `Зависит от группы: по отчёту маржа отличается от ${percent(Math.min(...base))} до ${percent(Math.max(...base))}. В низкомаржинальной группе рост выручки почти не добавляет прибыли.` : '',
+      assumption: market ? 'Сильнее всего итог зависит от доли тех, кто реально заплатит, и от размера платежа. Обе цифры команда взяла из отчёта и на деле не проверяла.' : '',
+      guard: experiments ? 'Нельзя уронить заработок с одного заказа и долю отмен. Это команда смотрит каждую неделю.' : '',
       scope: strategy ? 'Растим операционную прибыль за ближайшие 12 месяцев. Дополнительный бюджет не больше 10% выручки.' : market ? 'Считаем годовую выручку в одной стране от частных клиентов и малого бизнеса.' : `Сравниваем две соседние недели. Берём всех, кто начал, и считаем, какая их доля успешно завершила действие «${transaction}».`,
     },
     scenes, clues, numbers: { shares, rates, base, before, current, pilot },
+    facts: (() => {
+      const [revenue, check, frequency] = businessFacts[industryIndex];
+      const customers = revenue * 1e9 / (check * frequency) / 1e6;
+      return {
+        revenue: `${pp(revenue)} млрд ₽ в год`, check: `${check.toLocaleString('ru-RU')} ₽`, frequency,
+        customers: `${customers.toLocaleString('ru-RU', { maximumFractionDigits: 1 })} млн`,
+        margin: strategy ? percent(before) : '', marginRange: strategy ? [Math.min(...base), Math.max(...base)].map(value => percent(value)) : [],
+      };
+    })(),
   };
 }
 

@@ -1,6 +1,7 @@
 import { assessTurn, RUBRIC_VERSION } from './rubric.js';
 import { chooseSeed, matchingClues } from './seeds.js';
 import { nextConfiguredTurn } from './configured.js';
+import { answerQuestions, describeRequest, hypothesisIn, probe, reaction } from './interviewer.js';
 
 export const skeletons = Object.values(import.meta.glob('./skeletons/*.json', { eager: true, import: 'default' }));
 export const plan = skeleton => skeleton.phases.flatMap(phase => phase.turns.map(turn => ({ ...turn, phase: phase.id })));
@@ -17,7 +18,7 @@ export function currentTurn(run) {
   if (!current) return move;
   if (clarification) {
     return {
-      ...move, label: `Уточнение · ${current.label}`, prompt: current.hint, hint: current.hint,
+      ...move, label: `Уточнение · ${current.label}`, prompt: probe(current), hint: current.hint,
       checks: current.checks, reply: originalId === 'scope' ? current.reply : move.reply,
     };
   }
@@ -48,7 +49,7 @@ export function targetEntry(run, move) {
 function mapEntry(run, move, answer, choice) {
   const revisedKey = answer.match(/^пересматриваю\s+([^:]+):\s*(.+)$/i);
   const previous = revisedKey && [...run.map].reverse().find(entry => entry.label.toLowerCase() === revisedKey[1].trim().toLowerCase());
-  const quote = answer.length > 160 ? answer.slice(0, 160).replace(/\s+\S*$/, '') : answer;
+  const quote = answer.length > 160 ? `${answer.slice(0, 160).replace(/\s+\S*$/, '')}…` : answer;
   const sentence = answer.split(/(?<=[.!?])\s/)[0];
   const short = sentence.length > 60 ? `${sentence.slice(0, 60).replace(/\s+\S*$/, '')}…` : sentence.replace(/[.!?]$/, '');
   const clarify = !run.configured && move.kind === 'CLARIFY' && move.target;
@@ -68,8 +69,9 @@ export function advance(run, answer, choice, tookMs, now = Date.now()) {
   const queue = run.queue.slice(1);
   const matches = matchingClues(run, move, text);
   const newlyOpened = matches.filter(clue => !run.opened.includes(clue.id));
+  const request = move.evidence && !move.public ? describeRequest(run, move, text, matches) : {};
   if (move.evidence && !move.public && !matches.length && !run.hints[move.id]) {
-    return { ...run, requestError: 'Напиши, какие данные тебе нужны и что хочешь сравнить. Если нужна помощь, открой подсказку.' };
+    return { ...run, requestError: request.error, misses: { ...run.misses, [move.id]: request.misses } };
   }
   const assessment = assessTurn(run, move, text, choice, matches);
   const target = move.target ? targetEntry(run, move) : null;
@@ -83,7 +85,7 @@ export function advance(run, answer, choice, tookMs, now = Date.now()) {
     const existing = queue.findIndex(turn => turn.phase === move.phase && turn.optional);
     const followUp = {
       ...move, id: `${move.id}_clarify`, kind: 'CLARIFY', label: `Уточнение · ${move.label}`,
-      prompt: move.hint, target: move.id, hint: move.hint, options: undefined, justify: false,
+      prompt: probe(move), target: move.id, hint: move.hint, options: undefined, justify: false,
       fact: undefined, evidence: undefined, reply: move.id === 'scope' ? move.reply : undefined,
       optional: false, optionLabels: undefined,
     };
@@ -95,14 +97,19 @@ export function advance(run, answer, choice, tookMs, now = Date.now()) {
   const deferred = queue[0]?.id === `${move.id}_clarify`;
   const nextMap = mapEntry(run, move, text, choice);
   const base = run.map.filter(entry => entry.id !== nextMap.id);
+  const hypothesis = deferred ? '' : hypothesisIn(text);
   const map = [...base, ...(deferred ? [] : [nextMap]), ...newlyOpened.map(clue => ({
     id: `evidence_${clue.id}`, phase: move.phase, label: 'Улика', value: clue.title, quote: text,
-  }))];
+  })), ...(hypothesis ? [{ id: `hypothesis_${move.id}`, phase: move.phase, label: 'Версия', value: hypothesis, quote: text }] : [])];
+  const lastReply = move.reply && assessment.grade >= 2 ? run.seed.replies[move.reply] : '';
   return {
     ...run, updatedAt: now, queue, history, map, clarified,
     opened: [...run.opened, ...entry.opened], draft: '', choice: '', requestError: '',
     elapsed: run.elapsed + tookMs, status: queue.length ? 'active' : 'finished',
-    lastReply: move.reply && assessment.grade >= 2 ? run.seed.replies[move.reply] : '',
+    lastReply,
+    answers: answerQuestions(run, move, answer.trim(), lastReply),
+    lastReaction: deferred ? '' : reaction(run, move, assessment, text, choice, choice && move.justify ? optionLabel(move, choice) : ''),
+    dataNote: request.note || '',
   };
 }
 
@@ -129,6 +136,6 @@ function advanceConfigured(run, move, text, choice, tookMs, now) {
     queue: continuation ? [continuation] : [], history: [...run.history, entry],
     map: [...run.map, mapEntry(run, move, text, choice)],
     clarified: askAgain ? [...run.clarified, move.phase] : run.clarified,
-    elapsed: run.elapsed + tookMs, draft: '', choice: '',
+    elapsed: run.elapsed + tookMs, draft: '', choice: '', answers: [], lastReaction: '', dataNote: '',
   };
 }
