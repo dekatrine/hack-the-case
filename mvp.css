@@ -379,6 +379,8 @@ html:has(.mvp-condition-sheet[open]) { overflow:hidden; }
   .mvp-header nav > :last-child > * { display:none; }
   .mvp-header nav > :nth-child(3) { order:4; }
   .mvp-app { padding-bottom:140px; }
+  /* На телефоне навигация внизу, поэтому шапка сверху не закрепляется и не съедает экран. */
+  .mvp-header { position:static; }
 }
 .mvp-section-title { margin: 26px 0 10px; font-size: 15px; color: var(--text-secondary); font-weight: 600; letter-spacing: .02em; }
 .mvp-ready-list { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }

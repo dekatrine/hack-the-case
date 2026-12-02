@@ -36,6 +36,6 @@ export default function Progress({ onStart }) {
       <button type="button" className="home-btn" onClick={() => onStart(recommendedSkeleton(summary))}>Начать собес <ArrowRight size={18}/></button></section>}
     <DeviceTransfer/>
     <BackupCard/>
-    <p className="home-muted">Навыки считаются только по собесам из готовых сценариев ({summary.skillRuns}). У настроенных интервью в график попадает итоговый балл после ИИ-разбора.</p>
+    <p className="home-muted">Навыки считаются только по собесам из готовых сценариев ({summary.skillRuns}). У собесов, собранных под тебя, в график попадает итоговый балл после ИИ-разбора.</p>
   </div>;
 }

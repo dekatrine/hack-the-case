@@ -115,7 +115,7 @@ button.iv-card:hover { border-color: var(--iv-lime); }
 .iv-panel h1.iv-question { font-size: clamp(19px, 5vw, 24px); line-height: 1.3; }
 .iv-panel .iv-answer-format { margin: 9px 0 0; color: var(--iv-muted); font-size: 14px; line-height: 1.5; }
 .iv-answer-format strong { color: #f2f3f2; }
-.iv-form textarea { font-size: 16px; }
+.iv-form textarea, .iv-form select, .iv-form input { font-size: 16px; }
 .iv-turn-form { margin-top: 0; }
 
 .iv-new-interview { gap: 12px; }

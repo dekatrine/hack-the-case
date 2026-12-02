@@ -32,3 +32,7 @@
 .home-transfer-form { flex-wrap: wrap; justify-content: flex-start; margin-top: 10px; }
 .home-transfer-form label { flex-basis: 100%; }
 .home-transfer-form input { min-height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--border, #33383d); background: transparent; color: inherit; font: inherit; letter-spacing: .12em; text-transform: uppercase; width: 12ch; }
+@media (max-width: 480px) {
+  .home-card .home-row:has(> .home-btn) { flex-wrap: wrap; justify-content: flex-start; }
+  .home-row > .home-btn, .home-row > .home-link { white-space: nowrap; }
+}
