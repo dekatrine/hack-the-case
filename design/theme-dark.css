@@ -53,6 +53,7 @@
   --color-ink-muted: var(--dk-muted);
 }
 html, body, #root { background: var(--dk-bg); color: var(--dk-text); }
+.mvp-header { background: var(--dk-bg); }
 
 /* Home */
 .home-eyebrow, .home-label { color: var(--dk-faint); }

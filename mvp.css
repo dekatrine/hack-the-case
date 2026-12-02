@@ -1,6 +1,6 @@
 /* MVP uses the existing clean palette without redefining any colour tokens. */
 .mvp-app { min-height: 100vh; background: var(--surface-page); color: var(--text-primary); font-family: var(--font-body-clean); }
-.mvp-header { display:flex; align-items:center; justify-content:space-between; gap:20px; padding:20px 5%; border-bottom:1px solid var(--border-hairline); }
+.mvp-header { display:flex; align-items:center; justify-content:space-between; gap:20px; padding:20px 5%; border-bottom:1px solid var(--border-hairline); position:sticky; top:0; z-index:20; }
 .mvp-header .clean-brand { padding:0; }
 .mvp-header nav { display:flex; align-items:center; gap:24px; }
 .mvp-header nav > button[aria-current="page"] { font-weight:700; }

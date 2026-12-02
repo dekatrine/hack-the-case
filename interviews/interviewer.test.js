@@ -106,3 +106,18 @@ it('вопрос с вариантами не повторяет правиль�
     }
   }
 });
+
+it('условие начинается с продукта, а не с «отрасли», и проходит проверку сида', async () => {
+  const { chooseSeed } = await import('./seeds.js');
+  const { vi } = await import('vitest');
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  for (const item of skeletons) {
+    for (let i = 0; i < 40; i += 1) {
+      const seed = chooseSeed(item, []);
+      expect(seed.intro).not.toMatch(/из отрасли/);
+      expect(seed.intro.length).toBeLessThanOrEqual(220);
+    }
+  }
+  expect(warn).not.toHaveBeenCalled();
+  warn.mockRestore();
+});

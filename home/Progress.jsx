@@ -16,6 +16,8 @@ export default function Progress({ onStart }) {
     <button type="button" className="home-btn" onClick={() => onStart('discovery')}>Начать собес <ArrowRight size={18}/></button>
     <DeviceTransfer/><BackupCard/></div>;
   const change = scores.length > 1 ? scores.at(-1) - scores[0] : null;
+  // Версии одного кейса — одна строка истории с последней версией.
+  const history = attempts.filter((item, index) => item.kind !== 'case' || attempts.findIndex(other => other.kind === 'case' && other.ref === item.ref) === index);
   return <div className="home">
     <div className="home-eyebrow">Прогресс · {summary.total} занятий</div>
     <h1>{weakest ? `Слабее всего: ${weakest.label.toLowerCase()}` : 'Твой прогресс'}</h1>
@@ -26,8 +28,8 @@ export default function Progress({ onStart }) {
         <div className="home-row"><span>{skill.label}</span><span className="home-muted">{skill.percent === null ? '—' : `${skill.percent}%`}</span></div>
         <div className="home-meter"><b style={{ width: `${skill.percent || 0}%` }}/></div></div>)}</div></section>
     <section className="home-card"><span className="home-label">История</span>
-      <div className="home-skills">{attempts.slice(0, 8).map(item => <div className="home-row" key={item.id}>
-        <span>{KIND[item.kind]} · {item.title}</span>
+      <div className="home-skills">{history.slice(0, 8).map(item => <div className="home-row" key={item.id}>
+        <span>{KIND[item.kind]} · {item.title}{item.kind === 'case' && item.version > 1 ? ` · версия ${item.version}` : ''}</span>
         <span className="home-muted" style={{ whiteSpace: "nowrap" }}>{new Date(item.at).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })}{item.score !== null ? ` · ${item.score}` : ''}</span></div>)}</div></section>
     {weakest && <section className="home-card home-next"><span className="home-label">Следующий шаг</span>
       <p>{weakest.label} — слабее всего. Один собес на этот навык даст больше всего.</p>

@@ -13,6 +13,7 @@ import { guideCaseRoute } from './cases/caseWriting.js';
 import CaseFlow from './CaseFlow.jsx';
 import Interview from './interviews/Interview.jsx';
 import { parseRoute, routePath } from './lib/route.js';
+import { caseTitle, titleOf } from './cases/caseTitle.js';
 import { readDraft, readRuns } from './interviews/storage.js';
 import { skeletonLabel, skeletons } from './interviews/engine.js';
 import { CASES_KEY } from './home/attempts.js';
@@ -108,9 +109,6 @@ function generationHistory(cases, params) {
     if (distinct.size === 12) break;
   }
   return [...distinct.values()];
-}
-function titleOf(text) {
-  return text.split('\n').find(line => line.trim())?.replace(/^[#\s]+/, '').replace(/[*`]/g, '').trim().slice(0, 100) || 'Новый кейс';
 }
 function ReviewScore({ score }) {
   if (!score) return null;
@@ -426,7 +424,7 @@ export default function MvpApp({ initialScreen = 'home' }) {
     startCase(params, variantId, mode);
   };
   const practiceAgain = () => startCase(active.params, 'surprise', active.mode || 'practice', {
-    skillId: practiceSkill, title: active.title || titleOf(active.caseText),
+    skillId: practiceSkill, title: caseTitle(active),
     feedback: practice?.skillId === practiceSkill ? practice : undefined,
   });
   const evaluate = async () => {
@@ -607,7 +605,7 @@ export default function MvpApp({ initialScreen = 'home' }) {
       </>}
       {screen === 'review' && active && attempt && <div className="mvp-narrow">
         <button className="mvp-back" disabled={!!busy} onClick={() => go('library')}>← Практика</button>
-        <div className="clean-eyebrow">Шаг 3 · Обратная связь</div><h1>Разбор решения</h1><p className="mvp-lead">{titleOf(active.title || active.caseText)}</p>
+        <div className="clean-eyebrow">Шаг 3 · Обратная связь</div><h1>Разбор решения</h1><p className="mvp-lead">{caseTitle(active)}</p>
         {selfCheck && <p className="mvp-muted">Результат самопроверки</p>}
         <label className="mvp-version">Версия решения<select value={attemptIndex ?? attempts.length - 1} onChange={e => setAttemptIndex(Number(e.target.value))}>{attempts.map((a, i) => <option key={i} value={i}>Версия {i + 1} · {new Date(a.createdAt).toLocaleString('ru-RU')}</option>)}</select></label>
         <article className="mvp-card mvp-review"><Review value={attempt.evaluation} score={attempt.score}/>{/(конверс|воронк|метрик|conversion|funnel|metric)/i.test(attempt.evaluation) && <div className="mycases-learning-tip"><strong>Хочешь потренировать метрики?</strong><p>Это дополнительная практика по теме разбора, а не автоматическая оценка твоих навыков.</p><button type="button" onClick={() => go('learning')}>Перейти к урокам по метрикам →</button></div>}<details className="mvp-review-block"><summary>Ответ этой версии</summary>{(attempt.questions || (attempt.questionVersion === 2 ? FIELDS : LEGACY_FIELDS)).map(([key, label]) => <section key={key}><h3>{label}</h3><div className="mvp-prose">{attempt.answers[key] || 'Не заполнено'}</div>{(!diagnostic && (!story || fields.some(([id]) => id === key))) && <button className="mvp-edit-step" onClick={() => { update(active.id, c => ({ ...c, currentQuestionId: key })); go('solve'); }}>Доработать этот шаг</button>}</section>)}</details><button type="button" className="mvp-review-interview" onClick={() => startInterviewFor(active)}>Пройти как собес →</button></article>

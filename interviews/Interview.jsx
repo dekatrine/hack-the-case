@@ -95,8 +95,8 @@ function Debrief({ run, onNext, onBack, onReview, reviewing, reviewError, onStud
   let comparison = null;
   try { comparison = compareWithPrevious(run, readRuns()); } catch { comparison = null; }
   return <>
-    <button className="iv-text-button" onClick={onBack}><ArrowLeft size={18}/> Интервью</button>
-    <h1>Разбор интервью</h1>
+    <button className="iv-text-button" onClick={onBack}><ArrowLeft size={18}/> Практика</button>
+    <h1>Разбор собеса</h1>
     {result && <><section className="iv-scores" aria-label="Оценки">
       <div><strong>{result.final}</strong><span>Итого из 100</span></div>
       <div><strong>{result.quality}</strong><span>Качество</span></div>
@@ -358,7 +358,7 @@ export default function Interview({ onExit, onMenu = onExit, start: startOptions
       setId(item.id);
       window.scrollTo({ top: 0, behavior: 'auto' });
     } catch (error) {
-      setGenerationError(error.message || 'Не удалось создать интервью. Попробуй ещё раз.');
+      setGenerationError(error.message || 'Не удалось создать собес. Попробуй ещё раз.');
     } finally {
       generationLock.current = false;
       setGenerating(false);
@@ -493,15 +493,15 @@ export default function Interview({ onExit, onMenu = onExit, start: startOptions
       <div className="iv-person"><span>{run.seed.profile[0]}</span><div><strong>{run.seed.profile}</strong><small>Интервьюер · {run.seed.industry}</small></div></div>
       <InterviewBrief run={run}/>
       {run.configured && <p className="iv-muted">{run.skeleton.label} · {run.settings.difficulty}</p>}
-      <h2>Фазы интервью</h2>
+      <h2>Этапы собеса</h2>
       <ol className="iv-phases">{run.skeleton.phases.map(phase => <li key={phase.id}>{phase.label}</li>)}</ol>
-      <p className="iv-muted">{run.configured ? `Около ${remaining} ходов. Вопросы и данные зависят от твоего выбора.` : `${plan(run.skeleton).length} ходов по плану. Вопросы меняются по ходу интервью.`}</p>
+      <p className="iv-muted">{run.configured ? `Около ${remaining} ходов. Вопросы и данные зависят от твоего выбора.` : `${plan(run.skeleton).length} ходов по плану. Вопросы меняются по ходу собеса.`}</p>
       <p className="iv-muted">Если выйти, ответы сохранятся на 24 часа.</p>
       {preparing && !run.configured && <div className="iv-loading" role="status">Готовим брифинг…</div>}
-      <button className="iv-primary" onClick={start} disabled={preparing && !run.configured}>Начать интервью <ArrowRight size={18}/></button>
+      <button className="iv-primary" onClick={start} disabled={preparing && !run.configured}>Начать собес <ArrowRight size={18}/></button>
     </>}
     {run?.status === 'active' && move && <>
-      <div className="iv-progress"><button aria-label="Выйти из интервью" onClick={() => run.history.length ? setConfirmLeave(true) : leave()}><X size={18}/></button><strong>Ход {run.history.length + 1}</strong><span aria-label="Осталось времени"><Clock3 size={15}/> {clock}</span></div>
+      <div className="iv-progress"><button aria-label="Выйти из собеса" onClick={() => run.history.length ? setConfirmLeave(true) : leave()}><X size={18}/></button><strong>Ход {run.history.length + 1}</strong><span aria-label="Осталось времени"><Clock3 size={15}/> {clock}</span></div>
       {confirmLeave && <div className="iv-bubble iv-confirm" role="alertdialog" aria-label="Выйти из собеса?">
         <h2>Выйти из собеса?</h2>
         <p className="iv-muted">Ответы сохранятся на 24 часа. Продолжишь с хода {run.history.length + 1}.</p>
@@ -553,7 +553,7 @@ export default function Interview({ onExit, onMenu = onExit, start: startOptions
         {run.hints[move.id] ? <p className="iv-hint">{move.hint} <small>−1 балл к итогу</small></p>
           : (!run.configured ? move.hint : move.kind !== 'CLARIFY' && move.hint && move.hint !== move.answerFormat) && <button className="iv-text-button" type="button" onClick={useHint}>Подсказка · −1 балл</button>}
         <button className="iv-primary" type="submit" disabled={move.justify ? !run.choice || !run.draft.trim() : !run.choice && !run.draft.trim()}>
-          {move.kind === 'DEMAND' ? 'Завершить интервью' : move.kind === 'DATA' && move.evidence ? 'Запросить данные' : options && !move.justify ? (run.configured ? 'Подтвердить выбор' : 'Спросить') : 'Ответить'} <ArrowRight size={18}/>
+          {move.kind === 'DEMAND' ? 'Завершить собес' : move.kind === 'DATA' && move.evidence ? 'Запросить данные' : options && !move.justify ? (run.configured ? 'Подтвердить выбор' : 'Спросить') : 'Ответить'} <ArrowRight size={18}/>
         </button>
       </form>
     </>}

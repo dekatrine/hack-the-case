@@ -23,7 +23,7 @@ it('discards unfinished interviews on exit and reload and starts with a fresh ca
   const begin = async (onMenu = vi.fn()) => {
     render(<Interview onExit={vi.fn()} onMenu={onMenu} start={{ skeleton: 'diagnosis' }}/>);
     await screen.findByRole('textbox', { name: 'Твой ответ' });
-    expect(screen.queryByRole('button', { name: 'Начать интервью' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Начать собес' })).toBeNull();
     expect(screen.getByText('Условие').closest('details').open).toBe(true);
     return onMenu;
   };
@@ -33,7 +33,7 @@ it('discards unfinished interviews on exit and reload and starts with a fresh ca
   const legacy = { ...first, status: 'active', queue: [], draft: 'Старый черновик' };
   localStorage.setItem('htc_interview_runs_v1', JSON.stringify([legacy]));
   fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Черновик' } });
-  click('Выйти из интервью');
+  click('Выйти из собеса');
   expect(onMenu).toHaveBeenCalled();
 
   cleanup();
@@ -94,7 +94,7 @@ it('creates a configured interview, opens the selected evidence and evaluates on
   expect(full.open).toBe(false);
   expect(full.textContent).toContain('Те, кто покупает после закрытия магазинов.');
 
-  click('Начать интервью');
+  click('Начать собес');
   const question = screen.getByRole('heading', { name: 'Что уточнишь про покупку ночью?' });
   expect(question.parentElement.textContent).toContain('Что написать.');
   expect(screen.getByText('Условие', { exact: true }).closest('details').open).toBe(false);
@@ -111,7 +111,7 @@ it('creates a configured interview, opens the selected evidence and evaluates on
   answer('До оплаты дошли сто двадцать покупателей из корзины.');
   expect(screen.getByText('До релиза можно изменить только один экран.')).toBeTruthy();
   answer('Исправлю вариант заполнения адреса на одном экране.');
-  answer('Упрощу ввод адреса и сравню оплату с прежней версией.', 'Завершить интервью');
+  answer('Упрощу ввод адреса и сравню оплату с прежней версией.', 'Завершить собес');
   await screen.findByText('Аргумент связан с данными.');
   expect(api.evaluate.mock.lastCall[0].caseRoute.map(step => step.id)).toEqual([
     'variant_open', 'variant_source', 'variant_read_0', 'variant_twist', 'variant_final',
@@ -144,5 +144,5 @@ it('builds an interview from a saved case without calling the generator', async 
   render(<Interview onExit={vi.fn()} start={{ fromCase: { result, settings: { industry: 'Маркетплейс', interviewType: 'product_sense' }, label: 'Product Sense' } }}/>);
   await screen.findByRole('heading', { name: 'Первый заказ на маркетплейсе' });
   expect(api.generate).not.toHaveBeenCalled();
-  expect(screen.getByRole('button', { name: 'Начать интервью' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Начать собес' })).toBeTruthy();
 });

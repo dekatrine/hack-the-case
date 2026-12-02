@@ -38,6 +38,7 @@ export default function Home({ preferred = 'discovery', split = false, onStart, 
   const skeletonId = summary.weakest ? recommendedSkeleton(summary) : preferred;
   const skeleton = skeletons.find(item => item.id === skeletonId) || skeletons[0];
   const lesson = summary.weakest ? linksForSkill(summary.weakest.id) : null;
+  const thisWeek = attempts.some(item => Date.now() - item.at < 7 * 24 * 3600 * 1000);
   return <div className="home">
     <div className="home-eyebrow">Сегодня</div>
     <h1>{attempts.length ? 'Следующий собес готов' : 'Начни с первого собеса'}</h1>
@@ -66,8 +67,8 @@ export default function Home({ preferred = 'discovery', split = false, onStart, 
       <div className="home-card"><span className="home-label">Средний балл</span><strong>{summary.average ?? '—'}</strong></div>
     </div>
     <section className="home-card">
-      <div className="home-row"><span className="home-label">Недельный ритм</span><b>{rhythm} из 4 недель</b></div>
-      <p className="home-muted">Хотя бы одно занятие в неделю: собес или кейс. Пропуск ничего не сбрасывает.</p>
+      <div className="home-row"><span className="home-label">Недельный ритм</span><b>{thisWeek ? 'Эта неделя ✓' : 'На этой неделе пока нет'}</b></div>
+      <p className="home-muted">Активных недель за последний месяц: {rhythm} из 4. Хватит одного собеса или кейса в неделю, пропуск ничего не сбрасывает.</p>
       <button type="button" className="home-link" onClick={downloadReminder}>Напоминать раз в неделю в календаре</button>
     </section>
     <div className="home-row home-links">
