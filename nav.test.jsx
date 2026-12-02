@@ -15,7 +15,7 @@ const click = name => fireEvent.click(screen.getByRole('button', { name }));
 it('has three sections and the new case button in the header', () => {
   render(<MvpApp initialScreen="library"/>);
   const labels = [...nav().querySelectorAll('button')].map(b => b.textContent);
-  expect(labels).toEqual(['Главная', 'Практика', 'Учёба', 'Новый кейс']);
+  expect(labels).toEqual(['Главная', 'Практика', 'Учёба', 'Новый собес']);
 });
 it('switches between study tabs without leaving the section', () => {
   render(<MvpApp initialScreen="library"/>);
@@ -43,4 +43,15 @@ it('maps every direction to an existing ready-made interview', async () => {
   const ids = skeletons.map(item => item.id);
   expect(Object.keys(SKELETON_BY_DIRECTION)).toHaveLength(6);
   for (const id of Object.values(SKELETON_BY_DIRECTION)) expect(ids).toContain(id);
+});
+it('«Новый собес» в шапке открывает настройку собеса, «Практика» — единственный список собесов', async () => {
+  render(<MvpApp initialScreen="library"/>);
+  click('Новый собес');
+  expect(await screen.findByRole('heading', { name: 'Новый собес' })).toBeTruthy();
+  expect(screen.getByRole('option', { name: 'Ритейл' })).toBeTruthy();
+  expect(screen.queryByRole('option', { name: 'Цемент' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: /Практика/ }));
+  expect(await screen.findByText('Готовые сценарии')).toBeTruthy();
+  for (const label of ['Аналитика и метрики', 'Product Sense', 'Продуктовая стратегия']) expect(screen.getByText(new RegExp(label))).toBeTruthy();
+  expect(screen.queryByText(/Диагностика метрики|Стратегия и прибыль/)).toBeNull();
 });

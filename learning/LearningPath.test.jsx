@@ -38,7 +38,7 @@ describe('Product metrics learning path', () => {
   });
 
   it('shows a visual chart and progresses through all final-case questions', () => {
-    localStorage.setItem(KEY, JSON.stringify({ completed: ['conversion','funnel','metrics-tree','ab-test','diagnosis'], mistakes: {} }));
+    localStorage.setItem(KEY, JSON.stringify({ completed: ['conversion','funnel','metrics-tree','ab-test','diagnosis','prioritization'], mistakes: {} }));
     render(<LearningPath onOpenCases={() => {}} />);
     fireEvent.click(screen.getByRole('button', { name: /Мини-кейс: спасаем воронку/ }));
     fireEvent.click(screen.getByRole('button', { name: /Попробовать/ }));
@@ -52,6 +52,22 @@ describe('Product metrics learning path', () => {
     fireEvent.click(screen.getByRole('button', { name: /Проверить ошибки, способы оплаты/ }));
     fireEvent.click(screen.getByRole('button', { name: /Проверить ответ/ }));
     fireEvent.click(screen.getByRole('button', { name: /Завершить мини-кейс/ }));
-    expect(screen.getByText('6/6')).toBeTruthy();
+    expect(screen.getByText('7/7')).toBeTruthy();
+  });
+
+  it('урок по приоритизации учит называть цену выбора', () => {
+    localStorage.setItem(KEY, JSON.stringify({ completed: ['conversion','funnel','metrics-tree','ab-test','diagnosis'], mistakes: {} }));
+    render(<LearningPath onOpenCases={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: /Выбор и его цена/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Попробовать/ }));
+    fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: /Проверить ответ/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Следующий вопрос/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Беру Б/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Проверить ответ/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Следующий вопрос/ }));
+    fireEvent.click(screen.getByRole('button', { name: /от чего отказываешься/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Проверить ответ/ }));
+    expect(screen.getByRole('button', { name: /Завершить урок/ })).toBeTruthy();
   });
 });

@@ -128,8 +128,10 @@ it('rephrases a saved diagnostic clarification and accepts an answer in everyday
     ...next,
     queue: [{ ...next.queue[0], prompt: 'Назови числитель, знаменатель и окно сравнения.', hint: 'Назови знаменатель.', checks: ['знаменател'] }, ...next.queue.slice(1)],
   };
-  expect(currentTurn(stored).prompt).toContain('с какого шага');
+  // Переспрос не диктует готовый ответ: подсказка остаётся за кнопкой.
+  expect(currentTurn(stored).prompt).not.toContain('с какого шага');
   expect(currentTurn(stored).prompt).not.toContain('знаменатель');
+  expect(currentTurn(stored).hint).toContain('с какого шага');
   const finished = advance(stored, calibration.diagnosis.scope, '', 1000);
   expect(finished.history.at(-1).assessment.grade).toBe(3);
   expect(finished.lastReply).toBe(start.seed.replies.scope);

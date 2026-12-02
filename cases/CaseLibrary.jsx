@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Archive, ArrowRight, RotateCcw, Search, BookOpen, ArrowUpRight } from 'lucide-react';
 import { caseStats, caseStatus, filterCases, answeredCount } from './caseLibrary.js';
 import { answerCountLabel, hasStory } from './storyPath.js';
+import { caseTitle, plural } from './caseTitle.js';
 import './case-library.css';
 
 const STATUS_LABELS = { new:'Новый', draft:'В процессе', reviewed:'Есть AI-разбор', archived:'В архиве' };
@@ -38,14 +39,14 @@ export default function CaseLibrary({ cases, interviewTypes, onOpen, onNew, onAr
       const draft=state==='draft'||state==='new';
       const interview=interviewTypes.find(t=>t.id===item.params?.interviewType);
       const label=interview?.label||'Продуктовый кейс';
-      const title=String(item.title || item.caseText || 'Новый кейс').split('\n').find(v=>v.trim())?.replace(/^[#\s]+/,'').replace(/[*`]/g,'').trim().slice(0,100)||'Новый кейс';
+      const title=caseTitle(item);
       const filled=answeredCount(item);
       const story=hasStory(item.caseRoute);
       const totalSteps=item.caseRoute?.length||interview?.questions?.length||8;
       const percentage=Math.min(100,Math.round(filled/totalSteps*100));
       return <article className="mycases-item" key={item.id}>
         <div className="mycases-item-top"><span>{label}{item.mode === 'self_check' ? ' · Самопроверка' : ''}</span><span>{dateLabel(item.updatedAt||item.createdAt)}</span></div>
-        <div className="mycases-item-main"><div><span className="mycases-state">{STATUS_LABELS[state]}</span><h2>{title}</h2><p>{item.params?.industry||'Без указанной отрасли'}{item.params?.difficulty?` · ${item.params.difficulty}`:''}</p></div><span className="mycases-count">{reviewed?`${item.attempts.length} версий`:story?answerCountLabel(filled):`${filled} из ${totalSteps} ответов`}</span></div>
+        <div className="mycases-item-main"><div><span className="mycases-state">{STATUS_LABELS[state]}</span><h2>{title}</h2><p>{item.params?.industry||'Без указанной отрасли'}{item.params?.difficulty?` · ${item.params.difficulty}`:''}</p></div><span className="mycases-count">{reviewed?plural(item.attempts.length,['версия','версии','версий']):story?answerCountLabel(filled):`${filled} из ${totalSteps} ответов`}</span></div>
         {!reviewed && !story && <div className="mycases-progress" aria-label={`Заполнено ${percentage}%`}><span style={{width:`${percentage}%`}}/></div>}
         <div className="mycases-actions">
           {!item.archivedAt && <button type="button" className="mycases-action-main" onClick={()=>onOpen(item,reviewed&&state==='reviewed'?'review':'solve')}>{reviewed&&state==='reviewed'?'Посмотреть AI-разбор':'Продолжить'} <ArrowRight size={15}/></button>}

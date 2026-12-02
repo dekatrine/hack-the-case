@@ -49,7 +49,7 @@ describe('MVP core flow', () => {
       evaluation: JSON.stringify({ summary: 'Разбор', topTips: [feedback] }),
     });
     render(<MvpApp initialScreen="library"/>);
-    fireEvent.click(screen.getByRole('button', { name: 'Новый кейс' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Сгенерировать кейс' }));
     await screen.findByLabelText('02 / Отрасль');
     fireEvent.click(screen.getByRole('button', { name: /Падение заказов из поиска/ }));
     expect(api.generate).not.toHaveBeenCalled();
@@ -465,5 +465,19 @@ describe('MVP core flow', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Сгенерировать кейс' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Повторить загрузку' }));
     await waitFor(() => expect(screen.getByLabelText('02 / Отрасль').value).toBe('Маркетплейсы'));
+  });
+});
+
+describe('адрес страницы', () => {
+  it('меняется при переходе по разделам и восстанавливает экран при «назад»', async () => {
+    const { act } = await import('@testing-library/react');
+    window.history.replaceState(null, '', '/learn');
+    cleanup(); render(<MvpApp/>);
+    expect(window.location.pathname).toBe('/learn');
+    fireEvent.click(screen.getByRole('button', { name: 'Практика' }));
+    expect(window.location.pathname).toMatch(/^\/practice\//);
+    act(() => { window.history.replaceState(null, '', '/learn/cards'); window.dispatchEvent(new PopStateEvent('popstate')); });
+    expect(screen.getByRole('button', { name: 'Карточки' }).getAttribute('aria-pressed')).toBe('true');
+    window.history.replaceState(null, '', '/');
   });
 });

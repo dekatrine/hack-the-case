@@ -14,8 +14,8 @@ function openingSentence(text, limit) {
   return `${value.slice(0, end > 0 ? end : limit).trimEnd()}…`;
 }
 
-export function InterviewCondition({ run, label = 'Условие' }) {
-  return <details className="iv-condition">
+export function InterviewCondition({ run, label = 'Условие', open = false }) {
+  return <details className="iv-condition" open={open || undefined}>
     <summary>{label}</summary>
     <div className="iv-condition-content">
       {run.configured ? <CaseContent text={run.seed.intro} highlightNumbers/> : <p>{run.seed.intro}</p>}
