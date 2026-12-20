@@ -100,6 +100,19 @@ def build_prompt(payload: LiveReplyRequest) -> str:
     )
 
 
+PRAISE = re.compile(
+    r"^(хорош\w*|интересн\w*|логичн\w*|верно|понятно|отличн\w*|звучит интересно|согласна?|ок|окей|супер|класс)"
+    r"[^,.!?]*[,.!?]?\s*", re.I)
+
+
+def strip_praise(text):
+    """Drop a generic opener like «Хороший план, продолжай.» and keep the substance, if any."""
+    rest = PRAISE.sub("", text, count=1).strip()
+    if re.fullmatch(r"(давай|продолжай|идём|поясни)[^.!?]*[.!?]?", rest, re.I):
+        rest = ""
+    return rest[:1].upper() + rest[1:] if rest else ""
+
+
 def clean(text, limit):
     value = re.sub(r"\s+", " ", str(text or "")).strip().strip('"')
     return value[:limit].rsplit(" ", 1)[0] + "…" if len(value) > limit else value
@@ -126,8 +139,16 @@ def parse_reply(raw: str, payload: LiveReplyRequest) -> LiveReplyResponse:
         "covered": bool(data.get("covered", False)),
     })
     known = {item.id for item in payload.dataRoom}
-    reply.reaction = clean(reply.reaction, 280)
-    reply.answers = [clean(item, 320) for item in reply.answers if item.strip()][:3]
+    reply.reaction = strip_praise(clean(reply.reaction, 280))
+    asked = asks_question(payload.answer)
+    answers = [clean(item, 320) for item in reply.answers if item.strip()]
+    # The model tends to put its own questions into answers: they belong to the probe.
+    questions = [item for item in answers if item.endswith("?")]
+    answers = [item for item in answers if not item.endswith("?")]
+    if not reply.probe and questions:
+        reply.probe = questions[0]
+    # Without a question from the candidate there is nothing to answer.
+    reply.answers = answers[:3] if asked else []
     # One slice per turn: the candidate asked for something specific, not the whole data room.
     reply.reveal = [item for item in dict.fromkeys(reply.reveal) if item in known and item not in payload.opened][:1]
     reply.newFacts = [clean(item, 160) for item in reply.newFacts if item.strip()][:4]

@@ -238,6 +238,16 @@ class MvpTests(unittest.TestCase):
         self.assertEqual((assisted.quality, assisted.final, assisted.hintPenalty), (12, 7, 5))
         self.assertEqual(model.call_args_list[0].args, model.call_args_list[1].args)
 
+    @patch('app.main.call_yandex_gpt', return_value=json.dumps({
+        'summary': 'Ты сравнил группы.', 'grades': [3, 3], 'improvements': ['Назови порог остановки.'],
+    }))
+    def test_perfect_score_needs_nothing_to_improve(self, model):
+        request = EvaluateRequest(
+            caseText='Кейс', mvp=True, interviewType='product_sense', caseRoute=[{'id': 'a', 'question': 'Что?'}, {'id': 'b', 'question': 'Как?'}],
+            answers={'a': 'Сравню группы с избранным и без', 'b': 'Тест на 4 недели, порог 10%'},
+        )
+        self.assertEqual(evaluate(request).score.quality, 95)
+
     @patch('app.main.call_yandex_gpt')
     def test_review_retries_invalid_grades_and_counts_unanswered_steps_as_zero(self, model):
         model.side_effect = [
