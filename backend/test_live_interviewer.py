@@ -67,3 +67,21 @@ class ModelShapeTests(unittest.TestCase):
         reply = interviewer_reply(payload(dataRoom=room), model({"answers": "Вот воронка.", "reveal": ["a", "b"]}))
         self.assertEqual(reply.answers, ["Вот воронка."])
         self.assertEqual(reply.reveal, ["a"])
+
+
+class NoiseTests(unittest.TestCase):
+    def test_generic_praise_is_dropped_and_substance_kept(self):
+        from app.live_interviewer import strip_praise
+        self.assertEqual(strip_praise("Хороший план, продолжай."), "")
+        self.assertEqual(strip_praise("Интересная мысль, давай проверим."), "")
+        self.assertEqual(strip_praise("Хороший выбор, но 30% откуда?"), "Но 30% откуда?")
+        self.assertEqual(strip_praise("Хороший план. Но ты не учёл сезонность."), "Но ты не учёл сезонность.")
+        self.assertEqual(strip_praise("Ты сравнил группы разного стажа."), "Ты сравнил группы разного стажа.")
+
+    def test_model_questions_become_the_probe_and_no_answers_without_a_question(self):
+        statement = payload(answer="Сравню группы с избранным и без за месяц.")
+        reply = interviewer_reply(statement, model({"answers": ["Какие метрики возьмёшь?"], "probe": ""}))
+        self.assertEqual(reply.answers, [])
+        self.assertEqual(reply.probe, "Какие метрики возьмёшь?")
+        reply = interviewer_reply(statement, model({"answers": ["Таких данных нет, сделай допущение."]}))
+        self.assertEqual(reply.answers, [])

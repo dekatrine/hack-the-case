@@ -1096,6 +1096,9 @@ def evaluate(payload: EvaluateRequest) -> EvaluateResponse:
                         "Ты обосновала первое действие данными и указала, как проверить возможную причину."
                     ]
             quality = round(100 * sum(review["stepScores"].values()) / (3 * len(fields)))
+            # 100 только когда улучшать нечего: модель часто ставит все тройки и тут же советует доработки.
+            if quality == 100 and any(isinstance(item, str) and item.strip() for item in review.get("improvements") or []):
+                quality = 95
             hints = payload.hintUsage
             penalty = hints.basic + 2 * hints.ai
             score = CaseScore(
