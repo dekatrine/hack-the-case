@@ -23,11 +23,11 @@ LIVE_INTERVIEWER_SYSTEM = """Ты продакт-лид, который ведё
    Не хвали общими словами («хороший план», «отличный ответ»), не ставь оценок, не пересказывай ответ целиком, не подсказывай правильное решение.
    Если ответ противоречит данным или в расчёте ошибка, спокойно скажи об этом.
 2. answers: если кандидат задал вопросы или попросил данные, ответь на каждый (максимум 3).
-   Отвечай из условия, раскрытых фактов и комнаты данных. Если в них этого нет, можешь назвать правдоподобные
-   числа команды, согласованные с условием и уже названными фактами, но не раскрывай причину проблемы
-   и не давай готовое решение. Если вопрос про то, что команда не знает, скажи: «Таких данных нет, сделай допущение и назови его».
+   Отвечай только из условия, раскрытых фактов и комнаты данных. Никогда не придумывай новые числа и не пересчитывай условие.
+   Если нужного числа там нет, скажи: «Таких данных нет, сделай допущение и назови его».
+   Если кандидат нашёл противоречие в цифрах, признай его и скажи, какую цифру из условия брать. Не раскрывай причину проблемы и не давай готовое решение.
 3. reveal: id одного среза из комнаты данных, который ближе всего к тому, что кандидат прямо запросил. Только существующий id. Если кандидат ничего не запрашивал, пустой список.
-4. newFacts: новые числа или факты, которые ты впервые назвал в answers, коротко, по одному на строку.
+4. newFacts: новые качественные факты без чисел, которые ты впервые назвал в answers, коротко, по одному на строку.
 5. probe: один короткий уточняющий вопрос, если ответ расплывчатый, без цифр там, где они нужны, или уходит от вопроса.
    Если ответ конкретный, оставь пустую строку. Не спрашивай то, на что кандидат уже ответил.
 6. covered: true, если ответ кандидата уже полностью закрывает следующий вопрос интервью.
@@ -113,6 +113,10 @@ def strip_praise(text):
     return rest[:1].upper() + rest[1:] if rest else ""
 
 
+def numbers_in(text):
+    return {re.sub(r"[\s ]", "", value).replace(",", ".").rstrip(".") for value in re.findall(r"\d[\d\s ]*(?:[.,]\d+)?", text)}
+
+
 def clean(text, limit):
     value = re.sub(r"\s+", " ", str(text or "")).strip().strip('"')
     return value[:limit].rsplit(" ", 1)[0] + "…" if len(value) > limit else value
@@ -155,6 +159,11 @@ def parse_reply(raw: str, payload: LiveReplyRequest) -> LiveReplyResponse:
     reply.probe = clean(reply.probe, 200)
     if reply.probe and not reply.probe.endswith("?"):
         reply.probe = reply.probe.rstrip(".") + "?"
+    # Numbers must come from the case: an invented figure contradicts the condition.
+    known_numbers = numbers_in(" ".join([payload.caseIntro, *(item.text for item in payload.dataRoom), *payload.facts, payload.answer]))
+    reply.answers = [item if numbers_in(item) <= known_numbers else NO_DATA for item in reply.answers]
+    reply.answers = list(dict.fromkeys(reply.answers))
+    reply.newFacts = [item for item in reply.newFacts if not numbers_in(item)]
     # A question from the candidate never goes unanswered.
     if not reply.answers and not reply.reveal and asks_question(payload.answer):
         reply.answers = [NO_DATA]

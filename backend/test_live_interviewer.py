@@ -85,3 +85,13 @@ class NoiseTests(unittest.TestCase):
         self.assertEqual(reply.probe, "Какие метрики возьмёшь?")
         reply = interviewer_reply(statement, model({"answers": ["Таких данных нет, сделай допущение."]}))
         self.assertEqual(reply.answers, [])
+
+
+class InventedNumbersTests(unittest.TestCase):
+    def test_invented_figures_are_replaced_with_no_data(self):
+        case = payload(caseIntro="До изменений 50 счетов в месяц, после 70.", answer="За какие месяцы сравнение?")
+        reply = interviewer_reply(case, model({"answers": ["За квартал было 1500 счетов, после 2100."], "newFacts": ["1500 счетов за квартал"]}))
+        self.assertEqual(reply.answers, [NO_DATA])
+        self.assertEqual(reply.newFacts, [])
+        reply = interviewer_reply(case, model({"answers": ["Сравнивали 50 и 70 счетов в месяц, сентябрь и октябрь."]}))
+        self.assertEqual(reply.answers, ["Сравнивали 50 и 70 счетов в месяц, сентябрь и октябрь."])
