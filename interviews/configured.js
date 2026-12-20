@@ -60,8 +60,9 @@ export function configuredRemaining(run) {
 export function configuredReviewPayload(run) {
   const baseSteps = run.history.filter(entry => entry.kind !== 'CLARIFY');
   const clarifications = new Map(run.history.filter(entry => entry.kind === 'CLARIFY').map(entry => [entry.targetId, entry.answer]));
+  const facts = (run.facts || []).length ? `\n\nФакты, которые интервьюер назвал по ходу собеса:\n${run.facts.map(fact => `- ${fact}`).join('\n')}` : '';
   return {
-    caseText: run.seed.intro,
+    caseText: run.seed.intro + facts,
     trackId: 'product', interviewType: run.settings.interviewType, mvp: true,
     answers: Object.fromEntries(baseSteps.map(entry => {
       const detail = clarifications.get(entry.id);
@@ -74,4 +75,67 @@ export function configuredReviewPayload(run) {
     hintedSteps: Object.keys(run.hints),
     hintUsage: { basic: Object.keys(run.hints).length, ai: 0 },
   };
+}
+
+// Живой интервьюер: всё, что видит модель между ходами ИИ-собеса.
+export function liveReplyPayload(before, move, after) {
+  const graph = before.configured.graph;
+  const entry = after.history.at(-1);
+  const answer = entry.choice && entry.answer === entry.choice
+    ? `Выбираю: ${entry.choice}` : entry.answer;
+  const revealed = new Set(after.revealed || []);
+  const opened = [...new Set([...after.history.map(item => item.id), ...revealed])]
+    .filter(id => graph[id]?.caseEvidence);
+  return {
+    caseIntro: before.seed.intro.slice(0, 4000),
+    question: (move.prompt || move.label || '').slice(0, 400),
+    answer: answer.slice(0, 1500),
+    kind: move.kind || 'ASK',
+    nextQuestion: after.status === 'active' ? (after.queue[0]?.prompt || '').slice(0, 400) : '',
+    dataRoom: Object.values(graph).filter(step => step.caseEvidence).slice(0, 12)
+      .map(step => ({ id: step.id, title: (step.prompt || '').slice(0, 160), text: step.caseEvidence.slice(0, 1500) })),
+    opened,
+    facts: (after.facts || []).slice(-40),
+    history: after.history.slice(-7, -1).map(item => ({
+      question: (graph[item.id]?.prompt || item.label || '').slice(0, 400), answer: (item.answer || '').slice(0, 1500),
+    })),
+  };
+}
+
+const SKIP_NOTE = 'Это уже есть в твоём ответе, идём дальше.';
+
+export function applyLiveReply(current, move, nextId, reply) {
+  // Кандидат уже ушёл дальше: ответ интервьюера устарел.
+  if (!current || current.status !== 'active' || current.queue[0]?.id !== nextId) return current;
+  const next = current.queue[0];
+  const patch = {
+    pendingReply: false,
+    lastReaction: reply.reaction || '',
+    answers: reply.answers || [],
+    revealed: [...new Set([...(current.revealed || []), ...(reply.reveal || [])])],
+    lastRevealed: (reply.reveal || []).filter(id => !(current.revealed || []).includes(id)),
+    facts: [...(current.facts || []), ...(reply.newFacts || [])].slice(-30),
+  };
+  const canProbe = reply.probe && move.kind !== 'CLARIFY' && next.kind !== 'CLARIFY'
+    && !current.clarified.includes(move.phase);
+  if (canProbe) {
+    return {
+      ...current, ...patch, clarified: [...current.clarified, move.phase],
+      queue: [{ id: `${move.id}_probe`, label: 'Уточнение интервьюера', phase: move.phase, kind: 'CLARIFY',
+        prompt: reply.probe, target: move.id, nextStepId: next.id }],
+    };
+  }
+  const skippable = reply.covered && !next.options && next.kind !== 'DEMAND' && next.kind !== 'CLARIFY'
+    && next.id !== 'variant_final' && !next.caseEvidence && !next.scene;
+  const after = skippable ? nextConfiguredTurn(current, next, undefined) : null;
+  if (after) {
+    return { ...current, ...patch, queue: [after], skipped: [...(current.skipped || []), next.id],
+      lastReaction: [patch.lastReaction, SKIP_NOTE].filter(Boolean).join(' ') };
+  }
+  return { ...current, ...patch };
+}
+
+export function revealedSlices(run) {
+  const graph = run.configured?.graph || {};
+  return (run.revealed || []).map(id => graph[id]).filter(step => step?.caseEvidence);
 }

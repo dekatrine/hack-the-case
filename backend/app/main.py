@@ -19,6 +19,7 @@ from .diagnostic_routes import diagnostic_route
 from .story_routes import build_story
 from .variant_cases import CHECKPOINT, PRACTICE_SKILLS, VARIANTS, generate_variant, variant_intro, variant_route, variant_text
 from .llm import call_yandex_gpt, stream_yandex_gpt
+from .live_interviewer import LiveReplyRequest, LiveReplyResponse, interviewer_reply
 from .prompts import (
     CASE_GENERATION_SYSTEM,
     CASE_NOVELTY_SYSTEM,
@@ -88,6 +89,7 @@ app.middleware("http")(
     build_rate_limit_middleware(
         general_limit=settings.rate_limit_per_minute,
         llm_limit=settings.rate_limit_llm_per_minute,
+        llm_daily_limit=settings.llm_daily_limit,
     )
 )
 
@@ -828,6 +830,13 @@ def generate_interview(payload: GenerateInterviewRequest) -> GenerateInterviewRe
         return GenerateInterviewResponse(taskText=task_text)
     except RuntimeError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.post("/api/interviews/reply", response_model=LiveReplyResponse)
+def live_interviewer_reply(payload: LiveReplyRequest) -> LiveReplyResponse:
+    """Interviewer's reply between turns of an AI interview. Never fails the turn:
+    without the model the candidate still gets an answer to a direct question."""
+    return interviewer_reply(payload, call_yandex_gpt)
 
 
 @app.post("/api/interviews/check", response_model=CheckInterviewResponse)

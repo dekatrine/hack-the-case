@@ -1,0 +1,61 @@
+import json
+import unittest
+
+from fastapi.testclient import TestClient
+
+from app.live_interviewer import NO_DATA, LiveReplyRequest, interviewer_reply
+
+
+def payload(**extra):
+    base = {
+        "caseIntro": "Маркетплейс. Новые покупатели реже оформляют первый заказ.",
+        "question": "Какую метрику хочет изменить команда?",
+        "answer": "Долю новых с первым заказом за 7 дней. Есть ли воронка по шагам?",
+        "nextQuestion": "Какое допущение сильнее всего влияет на решение?",
+        "dataRoom": [{"id": "variant_read_0", "title": "Воронка", "text": "Корзина 40%, оплата 22%"}],
+    }
+    base.update(extra)
+    return LiveReplyRequest.model_validate(base)
+
+
+def model(reply):
+    return lambda *args, **kwargs: reply if isinstance(reply, str) else json.dumps(reply, ensure_ascii=False)
+
+
+class LiveInterviewerTests(unittest.TestCase):
+    def test_keeps_only_known_unopened_slices(self):
+        reply = interviewer_reply(payload(opened=[]), model({
+            "reaction": "Метрика понятная.", "answers": ["Да, вот воронка."],
+            "reveal": ["variant_read_0", "made_up"], "probe": "", "covered": False,
+        }))
+        self.assertEqual(reply.reveal, ["variant_read_0"])
+        reply = interviewer_reply(payload(opened=["variant_read_0"]), model({"reveal": ["variant_read_0"], "answers": ["Уже у тебя."]}))
+        self.assertEqual(reply.reveal, [])
+
+    def test_question_is_never_left_unanswered(self):
+        reply = interviewer_reply(payload(), model({"reaction": "Ок.", "answers": [], "reveal": []}))
+        self.assertEqual(reply.answers, [NO_DATA])
+
+    def test_model_failure_still_answers_a_question(self):
+        def broken(*args, **kwargs):
+            raise RuntimeError("down")
+        self.assertEqual(interviewer_reply(payload(), broken).answers, [NO_DATA])
+        self.assertEqual(interviewer_reply(payload(answer="Беру конверсию в первый заказ."), broken).answers, [])
+
+    def test_garbage_falls_back(self):
+        self.assertEqual(interviewer_reply(payload(), model("не json")).answers, [NO_DATA])
+
+    def test_probe_is_a_question_and_final_turn_is_never_skipped(self):
+        reply = interviewer_reply(payload(nextQuestion=""), model({"probe": "А какой порог", "covered": True}))
+        self.assertEqual(reply.probe, "А какой порог?")
+        self.assertFalse(reply.covered)
+
+    def test_endpoint_answers_without_model_key(self):
+        from app.main import app
+        response = TestClient(app).post("/api/interviews/reply", json=payload().model_dump())
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["answers"], [NO_DATA])
+
+
+if __name__ == "__main__":
+    unittest.main()

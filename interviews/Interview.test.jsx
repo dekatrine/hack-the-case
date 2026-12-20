@@ -11,7 +11,7 @@ vi.mock('../api/sync.js', () => ({
   apiFetch: async () => { throw new Error('Offline'); },
 }));
 vi.mock('../api/client.js', () => ({
-  api: { interviewStory: async () => { throw new Error('Offline'); }, generate: vi.fn(), evaluate: vi.fn() },
+  api: { interviewStory: async () => { throw new Error('Offline'); }, interviewReply: vi.fn(async () => { throw new Error('Offline'); }), generate: vi.fn(), evaluate: vi.fn() },
 }));
 afterEach(cleanup);
 
@@ -96,10 +96,16 @@ it('creates a configured interview, opens the selected evidence and evaluates on
 
   click('Начать собес');
   const question = screen.getByRole('heading', { name: 'Что уточнишь про покупку ночью?' });
+  expect(question.parentElement.textContent).not.toContain('Что написать.');
+  click('Как лучше ответить?');
   expect(question.parentElement.textContent).toContain('Что написать.');
   expect(screen.getByText('Условие', { exact: true }).closest('details').open).toBe(false);
+  api.interviewReply.mockResolvedValueOnce({ reaction: 'Корзина - уже версия, но пока одно слово.', answers: ['Ночью заказы идут в основном с телефона.'], reveal: [], newFacts: [], probe: '', covered: false });
   answer('Корзина');
   expect(screen.getByRole('heading', { name: /Назови шаг, одно возможное препятствие/ })).toBeTruthy();
+  expect(await screen.findByText('Корзина - уже версия, но пока одно слово.')).toBeTruthy();
+  expect(screen.getByText('Ночью заказы идут в основном с телефона.')).toBeTruthy();
+  expect(api.interviewReply.mock.lastCall[0]).toMatchObject({ question: 'Что уточнишь про покупку ночью?', answer: 'Корзина' });
   answer('Проверю переход из корзины к оплате новых заказов.');
   click('По этапам');
   click('Подтвердить выбор');

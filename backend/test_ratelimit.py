@@ -44,3 +44,35 @@ class RateLimitTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ForgedForwardedForTests(unittest.TestCase):
+    def test_forged_first_entry_does_not_reset_the_limit(self):
+        client = make_client(llm=2)
+        codes = [client.post("/api/coach", headers={"X-Forwarded-For": f"10.0.0.{i}, 203.0.113.7"}).status_code for i in range(3)]
+        self.assertEqual(codes, [200, 200, 429])
+
+    def test_cloudflare_address_wins(self):
+        from app.ratelimit import client_ip
+        from starlette.requests import Request
+        scope = {"type": "http", "headers": [(b"cf-connecting-ip", b"198.51.100.4"), (b"x-forwarded-for", b"1.1.1.1, 2.2.2.2")], "client": ("127.0.0.1", 1)}
+        self.assertEqual(client_ip(Request(scope)), "198.51.100.4")
+
+
+class DailyBudgetTests(unittest.TestCase):
+    def test_daily_budget_stops_model_calls_but_not_reads(self):
+        app = FastAPI()
+        app.middleware("http")(build_rate_limit_middleware(100, 100, llm_daily_limit=2))
+
+        @app.post("/api/coach")
+        def coach():
+            return {"ok": True}
+
+        @app.get("/api/config")
+        def config():
+            return {"ok": True}
+
+        client = TestClient(app)
+        codes = [client.post("/api/coach", headers={"X-Client-Id": f"student-{i:04d}"}).status_code for i in range(3)]
+        self.assertEqual(codes, [200, 200, 503])
+        self.assertEqual(client.get("/api/config").status_code, 200)

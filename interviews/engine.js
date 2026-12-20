@@ -53,11 +53,20 @@ export function targetEntry(run, move) {
   return selected || (run.configured || move.kind === 'CHALLENGE' ? run.map.at(-1) : null);
 }
 
+const FILLER = /^(я уже|как я (уже )?(сказал|писал)|я это уже|хочу уточнить|прежде чем|уточню|сначала уточню|если честно|итак|ок\b|окей|смотрите|не понимаю)/i;
+
+// В карту решений идёт суть ответа, а не вводная фраза вроде «Я уже объяснила…».
+export function keySentence(answer) {
+  const sentences = answer.split(/(?<=[.!?])\s+|\s+-\s+(?=[А-ЯЁA-Z])/).map(item => item.trim()).filter(Boolean);
+  const meaningful = sentences.filter(item => !FILLER.test(item) && !item.endsWith('?'));
+  return meaningful.find((item, i) => i < 3 && /\d/.test(item)) || meaningful[0] || sentences[0] || answer;
+}
+
 function mapEntry(run, move, answer, choice) {
   const revisedKey = answer.match(/^пересматриваю\s+([^:]+):\s*(.+)$/i);
   const previous = revisedKey && [...run.map].reverse().find(entry => entry.label.toLowerCase() === revisedKey[1].trim().toLowerCase());
   const quote = answer.length > 160 ? `${answer.slice(0, 160).replace(/\s+\S*$/, '')}…` : answer;
-  const sentence = answer.split(/(?<=[.!?])\s/)[0];
+  const sentence = keySentence(answer);
   const short = sentence.length > 60 ? `${sentence.slice(0, 60).replace(/\s+\S*$/, '')}…` : sentence.replace(/[.!?]$/, '');
   const clarify = !run.configured && move.kind === 'CLARIFY' && move.target;
   return {
@@ -143,6 +152,6 @@ function advanceConfigured(run, move, text, choice, tookMs, now) {
     queue: continuation ? [continuation] : [], history: [...run.history, entry],
     map: [...run.map, mapEntry(run, move, text, choice)],
     clarified: askAgain ? [...run.clarified, move.phase] : run.clarified,
-    elapsed: run.elapsed + tookMs, draft: '', choice: '', answers: [], lastReaction: '', dataNote: '',
+    elapsed: run.elapsed + tookMs, draft: '', choice: '', answers: [], lastReaction: '', dataNote: '', lastRevealed: [],
   };
 }

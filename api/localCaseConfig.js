@@ -6,7 +6,7 @@ export const LOCAL_CASE_CONFIG = {
     'Asset Management / Управление активами', 'Automobile / Автомобили',
     'Banking / Банки', 'Cement / Цемент', 'Defense / Оборона',
     'E-commerce / Маркетплейсы', 'EdTech / Образование',
-    'EV / Электромобили', 'FMCG / Ритейл', 'Food Delivery / Доставка еды',
+    'EV / Электромобили', 'FMCG / Товары повседневного спроса', 'Food Delivery / Доставка еды',
     'Food Processing / Пищевая промышленность', 'Healthcare / Медицина',
     'Hospitality / Гостеприимство', 'Insurance / Страхование',
     'Iron & Steel / Металлургия', 'IT & ITeS / IT-услуги',

@@ -10,7 +10,7 @@ import { downloadFile, reviewIcs } from '../home/reminder.js';
 import { compareWithPrevious } from './compare.js';
 import InterviewBrief, { InterviewCondition } from './InterviewBrief.jsx';
 import InterviewSetup, { defaultInterviewSettings } from './InterviewSetup.jsx';
-import { configuredRun, configuredRemaining, configuredReviewPayload } from './configured.js';
+import { applyLiveReply, configuredRun, configuredRemaining, configuredReviewPayload, liveReplyPayload, revealedSlices } from './configured.js';
 import CaseContent from '../CaseContent.jsx';
 import {
   discardLocalDrafts, discardRemoteDrafts, mergeRuns, pullRuns, pushRun,
@@ -182,13 +182,15 @@ function shuffled(list, key) {
 export default function Interview({ onExit, onMenu = onExit, start: startOptions, onStudy, onRunChange }) {
   const [runs, setRuns] = useState(() => {
     const draft = readDraft();
-    return draft ? [draft, ...readRuns()] : readRuns();
+    // Реплика интервьюера не переживает перезагрузку: не блокируем ход.
+    return draft ? [{ ...draft, pendingReply: false }, ...readRuns()] : readRuns();
   });
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [id, setId] = useState(null);
   const [sessionSeconds, setSessionSeconds] = useState(0);
   const [saveError, setSaveError] = useState(false);
   const [turnError, setTurnError] = useState('');
+  const [showFormat, setShowFormat] = useState('');
   const [preparing, setPreparing] = useState(false);
   const [setup, setSetup] = useState(null);
   const [generating, setGenerating] = useState(false);
@@ -444,6 +446,24 @@ export default function Interview({ onExit, onMenu = onExit, start: startOptions
     event('hint_used', run, { turn: move.id, type: 'structure', penalty: 1 });
   }
 
+  // Живой интервьюер: реакция, ответы на вопросы и данные по запросу между ходами ИИ-собеса.
+  async function askInterviewer(before, turn, after) {
+    const nextId = after.queue[0]?.id;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    let reply = { reaction: '', answers: [], reveal: [], newFacts: [], probe: '', covered: false };
+    try {
+      reply = await api.interviewReply(liveReplyPayload(before, turn, after), controller.signal);
+    } catch { /* собес продолжается и без реплики */ }
+    clearTimeout(timer);
+    const latest = runsRef.current.find(item => item.id === after.id);
+    if (!latest) return;
+    const patched = applyLiveReply(latest, turn, nextId, reply);
+    save(patched === latest ? { ...latest, pendingReply: false } : patched);
+    if (reply.reveal?.length) for (const clue of reply.reveal) event('data_requested', after, { clue, live: true });
+    if (patched.queue?.[0]?.id === `${turn.id}_probe`) event('live_probe', after, { turn: turn.id });
+  }
+
   function submit(e) {
     e.preventDefault();
     const current = runsRef.current.find(item => item.id === run.id);
@@ -454,7 +474,9 @@ export default function Interview({ onExit, onMenu = onExit, start: startOptions
     if (item === current) return;
     started.current = document.hidden ? null : Date.now();
     setSessionSeconds(0);
-    save(item);
+    const live = item.configured && item.status === 'active';
+    save(live ? { ...item, pendingReply: true } : item);
+    if (live) askInterviewer(current, move, item);
     window.scrollTo({ top: 0, behavior: 'auto' });
     const entry = item.history.at(-1);
     event('turn_answered', item, { turn: entry.id, length: entry.answer.length, elapsedMs: elapsed, targetId: entry.targetId, grade: entry.assessment?.grade });
@@ -476,9 +498,9 @@ export default function Interview({ onExit, onMenu = onExit, start: startOptions
   const phaseIndex = run && move ? run.skeleton.phases.findIndex(phase => phase.id === move.phase) : 0;
   const seconds = run ? Math.max(0, run.skeleton.minutes * 60 - Math.floor(run.elapsed / 1000) - sessionSeconds) : 0;
   const clock = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-  const priorData = run?.configured ? run.history
-    .map(entry => run.configured.graph[entry.id])
-    .filter(step => step?.caseEvidence && step.caseEvidence !== move?.caseEvidence) : [];
+  const priorData = run?.configured ? [...new Map([...run.history.map(entry => run.configured.graph[entry.id]), ...revealedSlices(run)]
+    .filter(step => step?.caseEvidence && step.caseEvidence !== move?.caseEvidence).map(step => [step.id, step])).values()] : [];
+  const justRevealed = run?.configured ? revealedSlices(run).filter(step => run.lastRevealed?.includes(step.id)) : [];
   const remaining = run?.configured ? configuredRemaining(run) : run?.queue.length;
   const rawOptions = move?.options === 'segments' ? run.seed.groups : move?.options;
   // Порядок вариантов зависит от попытки и хода, а не от того, какой из них верный.
@@ -517,6 +539,9 @@ export default function Interview({ onExit, onMenu = onExit, start: startOptions
         <div className="iv-who"><span aria-hidden="true">{run.seed.profile[0]}</span><small>{run.seed.profile} · отвечает</small></div>
         {[run.lastReply, ...(run.answers || [])].filter(Boolean).map(answer => <p key={answer}>{answer}</p>)}
       </div>}
+      {run.pendingReply && <p className="iv-typing" role="status"><span aria-hidden="true">{run.seed.profile[0]}</span>{run.seed.profile} думает над твоим ответом…</p>}
+      {justRevealed.map(step => <section className="iv-data" key={step.id} aria-label="Данные по твоему запросу">
+        <p className="iv-feedback"><Check size={16}/> Данные по твоему запросу</p><CaseContent text={step.caseEvidence}/></section>)}
       {run.history.at(-1)?.opened.length > 0 && <p className="iv-feedback" role="status"><Check size={16}/> {run.dataNote || 'Улика открыта и добавлена в карту'}</p>}
       {run.history.at(-1)?.assessment?.error && <p className="iv-warning" role="status">{run.history.at(-1).assessment.error}</p>}
       <div className={move.kind === 'CHALLENGE' ? 'iv-bubble iv-challenge' : 'iv-bubble'}>
@@ -527,9 +552,10 @@ export default function Interview({ onExit, onMenu = onExit, start: startOptions
         {selected && (move.kind === 'CHALLENGE' || run.configured) && <p className="iv-ref">Твой ответ · {selected.label}: {selected.value}</p>}
         {move.kind === 'TWIST' && !run.configured && <p>{run.seed.twist}</p>}
         <h1 className="iv-question" ref={heading} tabIndex={-1}>{move.prompt}</h1>
-        {move.answerFormat && <p className="iv-answer-format" id="iv-answer-format">
+        {move.answerFormat && (!run.configured || showFormat === move.id) && <p className="iv-answer-format" id="iv-answer-format">
           <strong>{options ? 'Как выбрать. ' : 'Что написать. '}</strong>{move.answerFormat}
         </p>}
+        {move.answerFormat && run.configured && showFormat !== move.id && <button type="button" className="iv-text-button" onClick={() => setShowFormat(move.id)}>Как лучше ответить?</button>}
       </div>
       {move.scene && run.configured && <div className="iv-data"><CaseContent text={move.scene}/></div>}
       {move.caseEvidence && <section className="iv-data" aria-label="Данные по твоему запросу"><CaseContent text={move.caseEvidence}/></section>}
