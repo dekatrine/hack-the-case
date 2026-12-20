@@ -1,4 +1,5 @@
 import { debrief } from './rubric.js';
+import { skeletonLabel } from './engine.js';
 
 // Сравнение собеса с предыдущим завершённым собесом по готовым сценариям.
 // Навыки сквозные, поэтому прошлый собес берём из любого сценария.
@@ -15,7 +16,7 @@ export function compareWithPrevious(run, runs) {
     return old ? { id: row.id, label: row.label, from: old.grade, to: row.grade, delta: row.grade - old.grade } : null;
   }).filter(Boolean);
   return {
-    previous: { id: previous.id, label: previous.skeleton.label, final: before.final },
+    previous: { id: previous.id, label: skeletonLabel(previous), final: before.final },
     delta: now.final - before.final,
     changes: skills.filter(skill => Math.abs(skill.delta) >= 0.5).sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta)),
     unchanged: skills.length - skills.filter(skill => Math.abs(skill.delta) >= 0.5).length,

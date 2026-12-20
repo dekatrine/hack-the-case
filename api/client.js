@@ -176,6 +176,9 @@ export const api = {
   interviewStory: (payload, signal) => request('/api/interviews/story', {
     method: 'POST', body: JSON.stringify(payload), signal,
   }),
+  interviewReply: (payload, signal) => request('/api/interviews/reply', {
+    method: 'POST', body: JSON.stringify(payload), signal,
+  }),
   explainCondition: (payload) => request('/api/cases/explain', {
     method: 'POST', body: JSON.stringify(payload),
   }),

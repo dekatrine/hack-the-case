@@ -434,3 +434,25 @@ class MvpTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class VariantSourcesTests(unittest.TestCase):
+    def story(self, first, second):
+        return json.dumps({
+            "title": "Первый заказ", "intro": "Ты продакт маркетплейса. Из 1000 новых 150 делают заказ за неделю, цель 200 к марту.",
+            "openingQuestion": "Где теряются новые покупатели?", "twist": "Финдир урезал бюджет на скидки новым вдвое с марта.",
+            "finalQuestion": "Что запускаешь первым и почему?",
+            "choices": [
+                {"option": first, "evidence": "Корзина 40% у новых и 55% у повторных за март", "question": "Где разрыв больше?"},
+                {"option": second, "evidence": "Из 20 сессий 12 бросили на вводе адреса, 5 на оплате", "question": "Что мешает чаще?"},
+            ],
+        }, ensure_ascii=False)
+
+    def test_generic_or_duplicate_sources_are_rejected(self):
+        from app.variant_cases import parse_story
+        with self.assertRaises(ValueError):
+            parse_story(self.story("Анализ данных о поведении пользователей", "Записи сессий новых покупателей"))
+        with self.assertRaises(ValueError):
+            parse_story(self.story("Данные о поведении пользователей на платформе", "Данные о поведении пользователей в интерфейсе"))
+        story = parse_story(self.story("Воронка новых и повторных по шагам", "Записи 20 сессий новых покупателей"))
+        self.assertEqual(len(story.choices), 2)

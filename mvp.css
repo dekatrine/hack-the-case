@@ -1,6 +1,6 @@
 /* MVP uses the existing clean palette without redefining any colour tokens. */
 .mvp-app { min-height: 100vh; background: var(--surface-page); color: var(--text-primary); font-family: var(--font-body-clean); }
-.mvp-header { display:flex; align-items:center; justify-content:space-between; gap:20px; padding:20px 5%; border-bottom:1px solid var(--border-hairline); }
+.mvp-header { display:flex; align-items:center; justify-content:space-between; gap:20px; padding:20px 5%; border-bottom:1px solid var(--border-hairline); position:sticky; top:0; z-index:20; }
 .mvp-header .clean-brand { padding:0; }
 .mvp-header nav { display:flex; align-items:center; gap:24px; }
 .mvp-header nav > button[aria-current="page"] { font-weight:700; }
@@ -379,4 +379,9 @@ html:has(.mvp-condition-sheet[open]) { overflow:hidden; }
   .mvp-header nav > :last-child > * { display:none; }
   .mvp-header nav > :nth-child(3) { order:4; }
   .mvp-app { padding-bottom:140px; }
+  /* На телефоне навигация внизу, поэтому шапка сверху не закрепляется и не съедает экран. */
+  .mvp-header { position:static; }
 }
+.mvp-section-title { margin: 26px 0 10px; font-size: 15px; color: var(--text-secondary); font-weight: 600; letter-spacing: .02em; }
+.mvp-ready-list { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.mvp-resume { border-color: var(--accent); }

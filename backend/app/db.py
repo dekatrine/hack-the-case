@@ -15,7 +15,6 @@ import json
 import os
 import secrets
 import sqlite3
-import string
 import time
 from pathlib import Path
 from threading import Lock
@@ -30,7 +29,8 @@ _DEFAULT_PATH = Path(__file__).resolve().parents[1] / "data" / "app.db"
 _lock = Lock()
 _conn = None
 
-CODE_ALPHABET = string.ascii_uppercase + string.digits
+# Без похожих символов (0/O, 1/I/L), чтобы код было легко продиктовать и перепечатать.
+CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 CODE_TTL_SECONDS = 600
 
 

@@ -7,6 +7,7 @@ import { Progress } from './components/ui/progress.jsx';
 import { QUIZ_CATEGORIES, QUIZ_QUESTIONS } from './quizData.js';
 import { PM_CHAPTERS, FLASHCARDS, PRACTICE_QUESTIONS, KEY_DEFINITIONS, LEARN_TOGETHER_CONTENT } from './courseData.js';
 import CleanHome from './CleanHome.jsx';
+import { initSync } from './api/sync.js';
 import MvpApp from './MvpApp.jsx';
 import { Button as CleanButton } from './design/components/Button.jsx';
 import { Chip as CleanChip } from './design/components/Chip.jsx';
@@ -4580,6 +4581,8 @@ class ErrorBoundary extends React.Component {
 }
 
 initAnalytics();
+// Прогресс синхронизируется в фоне: приложение не ждёт сервер, который может просыпаться до минуты.
+initSync();
 
 function mountApp() {
   createRoot(document.getElementById('root')).render(<ErrorBoundary><MvpApp /></ErrorBoundary>);

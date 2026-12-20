@@ -49,12 +49,42 @@ class SlidingWindowLimiter:
 
 
 def client_ip(request: Request) -> str:
-    # Render (and most PaaS) sit behind a proxy; the client is the first
-    # entry of X-Forwarded-For.
-    forwarded = request.headers.get("x-forwarded-for", "")
+    """Client address behind Render's proxy.
+
+    The first X-Forwarded-For entry is whatever the client sent, so it can be
+    forged to dodge the limit. Cloudflare (in front of Render) overwrites
+    CF-Connecting-IP; otherwise the last entry is the one our proxy appended.
+    """
+    for header in ("cf-connecting-ip", "true-client-ip"):
+        value = request.headers.get(header, "").strip()
+        if value:
+            return value
+    forwarded = [part.strip() for part in request.headers.get("x-forwarded-for", "").split(",") if part.strip()]
     if forwarded:
-        return forwarded.split(",")[0].strip()
+        return forwarded[-1]
     return request.client.host if request.client else "unknown"
+
+
+class DailyBudget:
+    """One global cap on model calls per UTC day, so a leaked loop cannot burn the key."""
+
+    def __init__(self, limit: int) -> None:
+        self.limit = limit
+        self._day = ""
+        self._count = 0
+        self._lock = Lock()
+
+    def allow(self) -> bool:
+        if self.limit <= 0:
+            return True
+        day = time.strftime("%Y-%m-%d", time.gmtime())
+        with self._lock:
+            if day != self._day:
+                self._day, self._count = day, 0
+            if self._count >= self.limit:
+                return False
+            self._count += 1
+            return True
 
 
 def client_token(request: Request) -> str:
@@ -70,7 +100,8 @@ def client_token(request: Request) -> str:
 IP_CEILING_FACTOR = 8
 
 
-def build_rate_limit_middleware(general_limit: int, llm_limit: int):
+def build_rate_limit_middleware(general_limit: int, llm_limit: int, llm_daily_limit: int = 0):
+    daily = DailyBudget(llm_daily_limit)
     general = SlidingWindowLimiter(general_limit)
     llm = SlidingWindowLimiter(llm_limit)
 
@@ -90,7 +121,13 @@ def build_rate_limit_middleware(general_limit: int, llm_limit: int):
                 ]
             else:
                 checks = [((llm if is_llm else general), ip)]
-            if not all(limiter.allow(key) for limiter, key in checks):
+            allowed = all(limiter.allow(key) for limiter, key in checks)
+            if allowed and is_llm and not daily.allow():
+                return JSONResponse(
+                    status_code=503,
+                    content={"detail": "ИИ на сегодня перегружен. Готовые собесы работают, попробуй ИИ завтра."},
+                )
+            if not allowed:
                 return JSONResponse(
                     status_code=429,
                     content={

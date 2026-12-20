@@ -52,10 +52,13 @@ export function numberCheck(answer, seed) {
 const tokens = text => new Set((text.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) || []).map(word => word.slice(0, 6)));
 
 // Один и тот же текст, вставленный в разные ходы, не должен набирать баллы дважды.
-export function repeatsEarlier(run, text) {
+export function repeatsEarlier(run, text, move = {}) {
   const now = tokens(text);
   if (now.size < 5) return false;
+  // Интервьюер сам попросил уточнить ход: опора на прежний ответ здесь не повтор.
+  const target = move.kind === 'CLARIFY' ? move.target : null;
   return (run.history || []).some(entry => {
+    if (target && entry.id === target) return false;
     const before = tokens(entry.assessment?.quote || '');
     if (before.size < 5) return false;
     const common = [...now].filter(word => before.has(word)).length;
@@ -86,7 +89,7 @@ export function assessTurn(run, move, answer, choice, opened) {
   const fact = move.fact === 'recovery' ? recoveryCheck(text, run.seed.recovery) : numberCheck(text, run.seed);
   if (fact.error) grade = Math.min(1, grade);
   if (fact.missing) grade = Math.min(1, grade);
-  const repeat = repeatsEarlier(run, text);
+  const repeat = repeatsEarlier(run, text, move);
   if (repeat) grade = Math.min(1, grade);
   return { grade, error: fact.error, repeat, quote: text || choice, dimension: move.dimension };
 }

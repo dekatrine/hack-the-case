@@ -83,3 +83,5 @@
 .lp-result p { line-height:1.6;font-size:12px;color:var(--text-secondary);margin-bottom:0; }
 .lp-decision :is(button):focus-visible { outline:2px solid var(--text-primary);outline-offset:3px; }
 @media(max-width:650px) { .lp-initiative { flex-wrap:wrap;padding:14px;gap:12px; }.lp-initiative-cost { margin-left:48px; }.lp-decision .lp-sim-results { grid-template-columns:1fr; } }
+.lp-weak { margin-bottom: 10px; border-color: var(--accent); }
+.lp-unlocked { margin: -14px 0 18px; font-size: 13px; color: var(--text-secondary); }

@@ -17,7 +17,7 @@ export default function BackupCard() {
   }
   return <section className="home-card" aria-label="Данные и копия прогресса">
     <span className="home-label">Твои данные</span>
-    <p className="home-muted">Прогресс хранится в этом браузере, без регистрации. Завершённые собесы дополнительно копируются на сервер под случайным номером, без имени и почты. Тексты ответов уходят в YandexGPT только при ИИ-кейсах, подсказках и разборе. Если очистишь данные сайта или сменишь устройство, прогресс пропадёт — сохрани копию в файл.</p>
+    <p className="home-muted">Прогресс хранится в браузере и копируется на сервер под случайным номером, без имени и почты. Тексты ответов уходят в YandexGPT только при ИИ-кейсах, подсказках и разборе. На другое устройство прогресс переносится по коду выше. Копия в файл — на всякий случай.</p>
     <div className="home-row">
       <button type="button" className="home-btn" onClick={downloadBackup}><Download size={16}/> Сохранить в файл</button>
       <button type="button" className="home-link" onClick={() => input.current?.click()}><Upload size={16}/> Загрузить из файла</button>

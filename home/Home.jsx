@@ -3,6 +3,8 @@ import { clearReview, dueReview } from './review.js';
 import React from 'react';
 import { ArrowRight } from 'lucide-react';
 import { readDraft, readRuns } from '../interviews/storage.js';
+import { linksForSkill } from '../learning/skillLinks.js';
+import { skeletonLabel } from '../interviews/engine.js';
 import { readAttempts } from './attempts.js';
 import { skeletons } from '../interviews/engine.js';
 import { recommendedSkeleton, summarize, weeklyRhythm } from './progress.js';
@@ -28,13 +30,15 @@ export function Trend({ scores }) {
   </svg>;
 }
 
-export default function Home({ preferred = 'discovery', split = false, onStart, onResume, onProgress, onLibrary }) {
+export default function Home({ preferred = 'discovery', split = false, onStart, onResume, onProgress, onLibrary, onStudy }) {
   const { attempts, summary, rhythm } = useProgress();
   const draft = readDraft();
   const due = dueReview();
   const dueSkeleton = due ? recommendedSkeleton({ weakest: { id: due.skillId } }) : null;
   const skeletonId = summary.weakest ? recommendedSkeleton(summary) : preferred;
   const skeleton = skeletons.find(item => item.id === skeletonId) || skeletons[0];
+  const lesson = summary.weakest ? linksForSkill(summary.weakest.id) : null;
+  const thisWeek = attempts.some(item => Date.now() - item.at < 7 * 24 * 3600 * 1000);
   return <div className="home">
     <div className="home-eyebrow">Сегодня</div>
     <h1>{attempts.length ? 'Следующий собес готов' : 'Начни с первого собеса'}</h1>
@@ -51,10 +55,11 @@ export default function Home({ preferred = 'discovery', split = false, onStart, 
         : 'Интервьюер задаёт вопросы, ты запрашиваешь данные и защищаешь решения. В конце разбор по цитатам из твоих ответов.'}</p>
       {split && !summary.weakest && <p className="home-muted">Времени мало? Собес можно пройти за два захода: ответы сохраняются на 24 часа.</p>}
       <button type="button" className="home-btn" onClick={() => onStart(skeleton.id)}>Начать собес <ArrowRight size={18}/></button>
+      {lesson && onStudy && <button type="button" className="home-link" onClick={() => onStudy(lesson.lessonId)}>Сначала разобрать за 5 минут: урок «{lesson.lessonTitle}»</button>}
     </section>
     {draft && <section className="home-card">
       <div className="home-row"><b>Продолжить</b><span className="home-muted">ход {draft.history.length + 1}</span></div>
-      <p className="home-muted">{draft.configured ? draft.skeleton.title : draft.skeleton.label} · {draft.seed.industry.split(' / ').at(-1)}</p>
+      <p className="home-muted">{skeletonLabel(draft)} · {draft.seed.industry.split(' / ').at(-1)}</p>
       <button type="button" className="home-btn home-ghost" onClick={() => onResume(draft.id)}>Продолжить</button>
     </section>}
     <div className="home-grid">
@@ -62,8 +67,8 @@ export default function Home({ preferred = 'discovery', split = false, onStart, 
       <div className="home-card"><span className="home-label">Средний балл</span><strong>{summary.average ?? '—'}</strong></div>
     </div>
     <section className="home-card">
-      <div className="home-row"><span className="home-label">Недельный ритм</span><b>{rhythm} из 4 недель</b></div>
-      <p className="home-muted">Хотя бы одно занятие в неделю: собес или кейс. Пропуск ничего не сбрасывает.</p>
+      <div className="home-row"><span className="home-label">Недельный ритм</span><b>{thisWeek ? 'Эта неделя ✓' : 'На этой неделе пока нет'}</b></div>
+      <p className="home-muted">Активных недель за последний месяц: {rhythm} из 4. Хватит одного собеса или кейса в неделю, пропуск ничего не сбрасывает.</p>
       <button type="button" className="home-link" onClick={downloadReminder}>Напоминать раз в неделю в календаре</button>
     </section>
     <div className="home-row home-links">

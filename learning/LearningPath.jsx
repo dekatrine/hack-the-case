@@ -4,6 +4,8 @@ import { SKILL_PATH } from './skillPath.js';
 import BusinessSimulator from './BusinessSimulator.jsx';
 import DecisionChallenge from './DecisionChallenge.jsx';
 import { chooseChallenge, dueReviews, recordAttempt } from './learningEngine.js';
+import { linksForSkill } from './skillLinks.js';
+import { useProgress } from '../home/Home.jsx';
 import './learning-path.css';
 
 const KEY = 'htc_learning_path_v1';
@@ -31,9 +33,15 @@ export default function LearningPath({ onOpenCases, focusLessonId }) {
   const next = lessons.findIndex(l => !completed.includes(l.id));
   const current = next < 0 ? lessons.length-1 : next;
   const due = dueReviews(progress.reviews || {}, completed);
+  // Учёба знает, что проседает на собесах: слабый навык ведёт к своему уроку,
+  // а после трёх собесов уроки открыты все — базу проходить по порядку не обязательно.
+  const { summary } = useProgress();
+  const weak = summary.weakest ? linksForSkill(summary.weakest.id) : null;
+  const weakIndex = weak ? lessons.findIndex(l => l.id === weak.lessonId) : -1;
+  const experienced = summary.skillRuns >= 3;
   const challenge = chooseChallenge(progress.reviews?.[lessons[active ?? current]?.id]?.mastery);
   function openLesson(index, force = false) {
-    if (index > current && !force) return;
+    if (index > current && !force && !experienced) return;
     setSimulator(false);
     setActive(index);setTaskIndex(0);setPhase('theory');setSelected(null);setNumeric('');setResult(null);
     setOrder([...(lessons[index].tasks?.[0]?.items || lessons[index].task?.items || [])].reverse());
@@ -75,9 +83,11 @@ export default function LearningPath({ onOpenCases, focusLessonId }) {
   if (simulator) return <div className="lp"><button className="mvp-back" onClick={()=>setSimulator(false)}>← Карта навыков</button><BusinessSimulator onComplete={()=>setSimulator(false)}/></div>;
   if (active===null) return <div className="lp">
     <div className="lp-head"><div><div className="lp-kicker">Трек · Product Management</div><h1>{SKILL_PATH.title}</h1><p className="mvp-lead">{SKILL_PATH.description}</p></div><div className="lp-summary"><b>{completed.length}/{lessons.length}</b><span>Уроков пройдено</span></div></div>
-    <div className="lp-review-panel"><div><strong>Повторение навыков</strong><p>{due.length ? `Пора повторить: ${due.length} ${due.length===1?'урок':'уроков'}` : 'Новые повторения появятся по мере практики.'}</p></div>{due.length>0&&<button className="lp-secondary" onClick={()=>openLesson(lessons.findIndex(l=>l.id===due[0]))}>Повторить →</button>}</div>
-    <div className="lp-rail">{lessons.map((lesson,i)=><button type="button" key={lesson.id} className={['lp-node',completed.includes(lesson.id)?'complete':'',i===current?'current':'',lesson.final?'final':''].join(' ')} disabled={i>current} onClick={()=>openLesson(i)}>
-      <span className="lp-node-number">{completed.includes(lesson.id)?'✓':String(i+1).padStart(2,'0')}</span><span className="lp-node-copy"><strong>{lesson.title}</strong><small>{lesson.skill} · {lesson.final?'Итоговая задача':'3–5 минут'}</small></span><span className="lp-node-meta">{completed.includes(lesson.id)?'Пройдено':i>current?'Закрыто':'Начать →'}</span>
+    {weakIndex>=0&&<div className="lp-review-panel lp-weak" aria-label="Слабое место по собесам"><div><strong>Слабее всего на собесах: {summary.weakest.label.toLowerCase()} · {summary.weakest.percent}%</strong><p>Урок «{weak.lessonTitle}» тренирует этот навык. 3–5 минут, потом собес на этот же навык.</p></div><button className="lp-primary" onClick={()=>openLesson(weakIndex,true)}>Открыть урок →</button></div>}
+    <div className="lp-review-panel"><div><strong>Повторение навыков</strong><p>{due.length ? `Пора повторить: ${due.length} ${due.length===1?'урок':'уроков'}` : completed.length ? 'Пройденные уроки вернутся сюда, когда придёт время повторить.' : 'После первого урока здесь появятся повторения.'}</p></div>{due.length>0&&<button className="lp-secondary" onClick={()=>openLesson(lessons.findIndex(l=>l.id===due[0]))}>Повторить →</button>}</div>
+    {experienced&&<p className="lp-unlocked">Собесов пройдено: {summary.skillRuns}. Поэтому все уроки открыты — начни с того, что нужно.</p>}
+    <div className="lp-rail">{lessons.map((lesson,i)=><button type="button" key={lesson.id} className={['lp-node',completed.includes(lesson.id)?'complete':'',i===current?'current':'',lesson.final?'final':''].join(' ')} disabled={i>current&&!experienced} onClick={()=>openLesson(i)}>
+      <span className="lp-node-number">{completed.includes(lesson.id)?'✓':String(i+1).padStart(2,'0')}</span><span className="lp-node-copy"><strong>{lesson.title}</strong><small>{lesson.skill} · {lesson.final?'Итоговая задача':'3–5 минут'}</small></span><span className="lp-node-meta">{completed.includes(lesson.id)?'Пройдено':i>current&&!experienced?'Закрыто':'Начать →'}</span>
     </button>)}</div>
     <div className="lp-actions"><button className="lp-primary" onClick={()=>setDecisionOpen(true)}>Бизнес-кейс: решения и бюджет →</button><button className="lp-secondary" onClick={()=>setSimulator(true)}>Калькулятор метрик →</button><button className="lp-secondary" onClick={onOpenCases}>Перейти к полным кейсам →</button></div>
   </div>;

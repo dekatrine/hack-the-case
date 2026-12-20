@@ -35,6 +35,8 @@ class Settings:
         self.rate_limit_llm_per_minute = int(
             self._get("RATE_LIMIT_LLM_PER_MINUTE", "10")
         )
+        # Global cap on model calls per UTC day (0 disables it).
+        self.llm_daily_limit = int(self._get("LLM_DAILY_LIMIT", "3000"))
 
     def _get(self, key: str, default: str) -> str:
         env_value = os.getenv(key)

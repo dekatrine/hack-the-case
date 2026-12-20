@@ -6,7 +6,7 @@ export const SKILL_LINKS = {
   structure: { lesson: 'metrics-tree', chapter: 14 },
   data: { lesson: 'funnel', chapter: 14 },
   hypotheses: { lesson: 'ab-test', chapter: 10 },
-  choice: { lesson: 'final-case', chapter: 7 },
+  choice: { lesson: 'prioritization', chapter: 7 },
   metrics: { lesson: 'conversion', chapter: 14 },
   risks: { lesson: 'diagnosis', chapter: 24 },
   communication: { lesson: 'final-case', chapter: 6 },

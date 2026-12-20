@@ -1,14 +1,14 @@
 const industries = [
-  ['delivery', 'Быстрая доставка', 'заказ продуктов'],
-  ['retail', 'Интернет-магазин', 'покупка товаров для дома'],
-  ['fintech', 'Финтех', 'оплата счёта'],
-  ['marketplace', 'Маркетплейс', 'заказ у продавца'],
-  ['edtech', 'EdTech', 'покупка занятия'],
-  ['mobility', 'Городская мобильность', 'бронирование поездки'],
-  ['streaming', 'Стриминг', 'аренда фильма'],
-  ['saas', 'B2B SaaS', 'покупка пакета обработок'],
-  ['travel', 'Путешествия', 'бронирование жилья'],
-  ['fitness', 'Фитнес', 'запись на тренировку'],
+  ['delivery', 'Быстрая доставка', 'заказ продуктов', 'Сервис доставки продуктов за 30 минут'],
+  ['retail', 'Интернет-магазин', 'покупка товаров для дома', 'Интернет-магазин товаров для дома'],
+  ['fintech', 'Финтех', 'оплата счёта', 'Мобильный банк для малого бизнеса'],
+  ['marketplace', 'Маркетплейс', 'заказ у продавца', 'Маркетплейс электроники и бытовой техники'],
+  ['edtech', 'EdTech', 'покупка занятия', 'Онлайн-школа английского для взрослых'],
+  ['mobility', 'Городская мобильность', 'бронирование поездки', 'Сервис аренды электросамокатов'],
+  ['streaming', 'Стриминг', 'аренда фильма', 'Онлайн-кинотеатр'],
+  ['saas', 'B2B SaaS', 'покупка пакета обработок', 'Сервис распознавания документов для бухгалтерий'],
+  ['travel', 'Путешествия', 'бронирование жилья', 'Сервис бронирования жилья для поездок'],
+  ['fitness', 'Фитнес', 'запись на тренировку', 'Сеть фитнес-клубов с приложением для записи'],
 ];
 const twists = [
   ['capacity', 'Команда может выделить двух разработчиков на три недели.'],
@@ -17,6 +17,11 @@ const twists = [
   ['priority', 'Команда просит сохранить текущую выручку, даже если рост замедлится.'],
 ];
 const traps = ['partial', 'confounder', 'tracking'];
+// Факты о бизнесе, которыми интервьюер отвечает на вопросы кандидата. Скрытую причину они не выдают.
+const businessFacts = [
+  [18, 1800, 24], [9.6, 3200, 5], [6.2, 1500, 12], [42, 2100, 9], [3.1, 2500, 6],
+  [7.4, 450, 30], [4.8, 399, 8], [1.9, 24000, 4], [12.5, 14000, 2], [2.2, 1200, 10],
+];
 const names = ['Марина Орлова', 'Саша Волкова', 'Алексей Соколов'];
 const pp = value => value.toLocaleString('ru-RU', { maximumFractionDigits: 2 });
 const percent = (value, digits = 2) => value.toLocaleString('ru-RU', { maximumFractionDigits: digits }) + '%';
@@ -26,7 +31,7 @@ const evidence = (id, pattern, details, supportsTruth = false) => ({ id, pattern
 
 function makeSeed(skeleton, axes) {
   const { industryIndex, truthIndex, twistIndex, trapIndex } = axes;
-  const [industry, label, transaction] = industries[industryIndex];
+  const [industry, label, transaction, product] = industries[industryIndex];
   const [truthId, truth, voice, diagnosticSignal] = skeleton.truths[truthIndex];
   const [twistId, twist] = twists[twistIndex];
   const discovery = skeleton.id === 'discovery' || skeleton.id === 'segmentation';
@@ -139,22 +144,34 @@ function makeSeed(skeleton, axes) {
     focusGroup: groups[focus], twist, trapNote, recovery,
     profile: names[(industryIndex + truthIndex) % names.length],
     intro: strategy
-      ? `Команда продукта из отрасли «${label}» хочет вырасти в прибыли при ограниченном бюджете. По отчёту маржа ${percent(before)}. Нужно решить, куда направить деньги.`
+      ? `${product}. Команда хочет вырасти в прибыли при ограниченном бюджете. По отчёту маржа ${percent(before)}. Нужно решить, куда направить деньги.`
       : market
-      ? `Команда продукта из отрасли «${label}» хочет выйти с новым платным сервисом. Сверху рынок оценили в ${billions(before)} млрд ₽ в год. Нужно решить, стоит ли входить.`
+      ? `${product}. Команда хочет запустить новый платный сервис. Сверху рынок оценили в ${billions(before)} млрд ₽ в год. Нужно решить, стоит ли входить.`
       : experiments
-      ? `Команда продукта из отрасли «${label}» провела A/B-тест нового шага «${transaction}»: ${percent(current)} в варианте против ${percent(before)} в контроле. Решаем, раскатывать ли.`
+      ? `${product}. Команда провела A/B-тест нового шага «${transaction}»: ${percent(current)} в варианте против ${percent(before)} в контроле. Решаем, раскатывать ли.`
       : discovery
-      ? `${percent(before)} новых клиентов возвращаются за второй покупкой. Команда продукта из отрасли «${label}» хочет, чтобы больше клиентов возвращались, при этом важно сохранить заработок с заказа.`
-      : `Сервис из отрасли «${label}» заметил падение конверсии для действия «${transaction}» с ${percent(before)} до ${percent(current)}. Помоги команде выяснить причину.`,
+      ? `${product}. За второй покупкой возвращаются ${percent(before)} новых клиентов. Команда хочет, чтобы возвращались чаще, но без потери заработка с заказа.`
+      : `${product}. Конверсия в действие «${transaction}» упала с ${percent(before)} до ${percent(current)}. Помоги команде найти причину.`,
     replies: {
       repeat: `Считаем второй оплаченный заказ в течение 30 дней. Цель на квартал — ${goal}%.`,
       discount: 'Со скидкой 10% доля повторных покупок выросла на 1 процентный пункт, а с заказа стали зарабатывать меньше.',
       competitors: 'У двух конкурентов легко найти прошлую покупку из истории. У нашего продукта история спрятана глубже.',
       test: 'Главная метрика — доля оформивших заказ среди всех зашедших. Тест шёл две недели, пользователей делили между контролем и вариантом по плану поровну.',
+      leverage: strategy ? `Зависит от группы: по отчёту маржа отличается от ${percent(Math.min(...base))} до ${percent(Math.max(...base))}. В низкомаржинальной группе рост выручки почти не добавляет прибыли.` : '',
+      assumption: market ? 'Сильнее всего итог зависит от доли тех, кто реально заплатит, и от размера платежа. Обе цифры команда взяла из отчёта и на деле не проверяла.' : '',
+      guard: experiments ? 'Нельзя уронить заработок с одного заказа и долю отмен. Это команда смотрит каждую неделю.' : '',
       scope: strategy ? 'Растим операционную прибыль за ближайшие 12 месяцев. Дополнительный бюджет не больше 10% выручки.' : market ? 'Считаем годовую выручку в одной стране от частных клиентов и малого бизнеса.' : `Сравниваем две соседние недели. Берём всех, кто начал, и считаем, какая их доля успешно завершила действие «${transaction}».`,
     },
     scenes, clues, numbers: { shares, rates, base, before, current, pilot },
+    facts: (() => {
+      const [revenue, check, frequency] = businessFacts[industryIndex];
+      const customers = revenue * 1e9 / (check * frequency) / 1e6;
+      return {
+        revenue: `${pp(revenue)} млрд ₽ в год`, check: `${check.toLocaleString('ru-RU')} ₽`, frequency,
+        customers: `${customers.toLocaleString('ru-RU', { maximumFractionDigits: 1 })} млн`,
+        margin: strategy ? percent(before) : '', marginRange: strategy ? [Math.min(...base), Math.max(...base)].map(value => percent(value)) : [],
+      };
+    })(),
   };
 }
 
