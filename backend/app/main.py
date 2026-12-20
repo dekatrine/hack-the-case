@@ -20,6 +20,7 @@ from .story_routes import build_story
 from .variant_cases import CHECKPOINT, PRACTICE_SKILLS, VARIANTS, generate_variant, variant_intro, variant_route, variant_text
 from .llm import call_yandex_gpt, stream_yandex_gpt
 from .live_interviewer import LiveReplyRequest, LiveReplyResponse, interviewer_reply
+from .htc2.routes import router as htc2_router
 from .prompts import (
     CASE_GENERATION_SYSTEM,
     CASE_NOVELTY_SYSTEM,
@@ -830,6 +831,9 @@ def generate_interview(payload: GenerateInterviewRequest) -> GenerateInterviewRe
         return GenerateInterviewResponse(taskText=task_text)
     except RuntimeError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+app.include_router(htc2_router)
 
 
 @app.post("/api/interviews/reply", response_model=LiveReplyResponse)

@@ -52,6 +52,13 @@ SCHEMA = [
         updated_at BIGINT NOT NULL,
         PRIMARY KEY (user_id, id)
     )""",
+    """CREATE TABLE IF NOT EXISTS htc2_attempts (
+        id TEXT PRIMARY KEY,
+        owner TEXT NOT NULL,
+        case_id TEXT NOT NULL,
+        data TEXT NOT NULL,
+        updated_at BIGINT NOT NULL
+    )""",
     """CREATE TABLE IF NOT EXISTS link_codes (
         code TEXT PRIMARY KEY,
         user_id TEXT NOT NULL REFERENCES users(id),
@@ -268,3 +275,34 @@ def put_interview_run(user_id: str, run_id: str, data: str, updated_at: int) -> 
             (user_id, run_id, data, updated_at),
         )
         conn.commit()
+
+
+# ---------- Hack the Case 2.0: попытки со скрытым миром ----------
+
+def put_attempt(attempt_id: str, owner: str, case_id: str, data: str, updated_at: int) -> None:
+    with _lock:
+        conn = get_conn()
+        conn.execute(
+            """
+            INSERT INTO htc2_attempts (id, owner, case_id, data, updated_at) VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at
+            """,
+            (attempt_id, owner, case_id, data, updated_at),
+        )
+        conn.commit()
+
+
+def get_attempt(attempt_id: str, owner: str) -> Optional[str]:
+    with _lock:
+        row = get_conn().execute(
+            "SELECT data FROM htc2_attempts WHERE id = ? AND owner = ?", (attempt_id, owner)
+        ).fetchone()
+    return row[0] if row else None
+
+
+def list_attempts(owner: str) -> list[str]:
+    with _lock:
+        rows = get_conn().execute(
+            "SELECT data FROM htc2_attempts WHERE owner = ? ORDER BY updated_at DESC LIMIT 100", (owner,)
+        ).fetchall()
+    return [row[0] for row in rows]
