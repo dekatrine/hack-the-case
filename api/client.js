@@ -1,7 +1,7 @@
 import { track } from './analytics.js';
 
 const configuredApiBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim()?.replace(/\/+$/, '');
-const defaultApiBaseUrl = import.meta.env.DEV ? '' : 'https://hack-the-case-api.onrender.com';
+const defaultApiBaseUrl = import.meta.env.DEV ? '' : 'https://hack-the-case-api-7ekw.onrender.com';
 let detectedLocalBase = null;
 
 // Some users already have Vite running from an older branch without the /api proxy.

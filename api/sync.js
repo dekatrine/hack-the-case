@@ -32,7 +32,7 @@ const SYNC_KEYS = [
 const configuredApiBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim();
 const API_BASE_URL =
   configuredApiBaseUrl?.replace(/\/+$/, '') ||
-  (import.meta.env.DEV ? '' : 'https://hack-the-case-api.onrender.com');
+  (import.meta.env.DEV ? '' : 'https://hack-the-case-api-7ekw.onrender.com');
 
 let lastPushedSnapshot = null;
 
