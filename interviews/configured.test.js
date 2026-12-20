@@ -93,3 +93,13 @@ describe('карта решений', () => {
     expect(keySentence('Подписка для постоянных. Отток с 39% до 30% за год.')).toBe('Отток с 39% до 30% за год.');
   });
 });
+
+describe('ответ модели неожиданной формы', () => {
+  it('строка вместо списка остаётся одним ответом, а не буквами', () => {
+    const before = run();
+    const after = advance(before, 'Долю новых с первым заказом. Есть воронка?', '', 1000);
+    const patched = applyLiveReply(after, before.queue[0], 'assumption', { reaction: 'Ок', answers: 'Воронка есть.', reveal: 'read' });
+    expect(patched.answers).toEqual(['Воронка есть.']);
+    expect(patched.revealed).toEqual(['read']);
+  });
+});

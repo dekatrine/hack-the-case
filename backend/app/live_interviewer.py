@@ -20,13 +20,13 @@ LIVE_INTERVIEWER_SYSTEM = """Ты продакт-лид, который ведё
 
 Твоя задача - ответить кандидату между вопросами, как живой интервьюер.
 1. reaction: одна-две короткие фразы на «ты» по сути ответа. Зацепись за конкретную мысль или цифру кандидата.
-   Не хвали общими словами, не ставь оценок, не пересказывай ответ целиком, не подсказывай правильное решение.
+   Не хвали общими словами («хороший план», «отличный ответ»), не ставь оценок, не пересказывай ответ целиком, не подсказывай правильное решение.
    Если ответ противоречит данным или в расчёте ошибка, спокойно скажи об этом.
 2. answers: если кандидат задал вопросы или попросил данные, ответь на каждый (максимум 3).
    Отвечай из условия, раскрытых фактов и комнаты данных. Если в них этого нет, можешь назвать правдоподобные
    числа команды, согласованные с условием и уже названными фактами, но не раскрывай причину проблемы
    и не давай готовое решение. Если вопрос про то, что команда не знает, скажи: «Таких данных нет, сделай допущение и назови его».
-3. reveal: id срезов из комнаты данных, которые кандидат прямо запросил. Только существующие id.
+3. reveal: id одного среза из комнаты данных, который ближе всего к тому, что кандидат прямо запросил. Только существующий id. Если кандидат ничего не запрашивал, пустой список.
 4. newFacts: новые числа или факты, которые ты впервые назвал в answers, коротко, по одному на строку.
 5. probe: один короткий уточняющий вопрос, если ответ расплывчатый, без цифр там, где они нужны, или уходит от вопроса.
    Если ответ конкретный, оставь пустую строку. Не спрашивай то, на что кандидат уже ответил.
@@ -110,18 +110,26 @@ def parse_reply(raw: str, payload: LiveReplyRequest) -> LiveReplyResponse:
     if not match:
         raise ValueError("no json")
     data = json.loads(match.group())
+
+    def strings(value):
+        # The model sometimes returns one string instead of a list.
+        if isinstance(value, str):
+            return [value] if value.strip() else []
+        return [item for item in value or [] if isinstance(item, str)]
+
     reply = LiveReplyResponse.model_validate({
         "reaction": data.get("reaction", ""),
-        "answers": [item for item in data.get("answers", []) if isinstance(item, str)],
-        "reveal": [item for item in data.get("reveal", []) if isinstance(item, str)],
-        "newFacts": [item for item in data.get("newFacts", []) if isinstance(item, str)],
+        "answers": strings(data.get("answers")),
+        "reveal": strings(data.get("reveal")),
+        "newFacts": strings(data.get("newFacts")),
         "probe": data.get("probe", "") or "",
         "covered": bool(data.get("covered", False)),
     })
     known = {item.id for item in payload.dataRoom}
     reply.reaction = clean(reply.reaction, 280)
     reply.answers = [clean(item, 320) for item in reply.answers if item.strip()][:3]
-    reply.reveal = [item for item in dict.fromkeys(reply.reveal) if item in known and item not in payload.opened][:2]
+    # One slice per turn: the candidate asked for something specific, not the whole data room.
+    reply.reveal = [item for item in dict.fromkeys(reply.reveal) if item in known and item not in payload.opened][:1]
     reply.newFacts = [clean(item, 160) for item in reply.newFacts if item.strip()][:4]
     reply.probe = clean(reply.probe, 200)
     if reply.probe and not reply.probe.endswith("?"):

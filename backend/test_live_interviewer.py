@@ -59,3 +59,11 @@ class LiveInterviewerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ModelShapeTests(unittest.TestCase):
+    def test_single_string_is_one_answer_and_one_slice_per_turn(self):
+        room = [{"id": "a", "title": "Воронка", "text": "1"}, {"id": "b", "title": "Тест", "text": "2"}]
+        reply = interviewer_reply(payload(dataRoom=room), model({"answers": "Вот воронка.", "reveal": ["a", "b"]}))
+        self.assertEqual(reply.answers, ["Вот воронка."])
+        self.assertEqual(reply.reveal, ["a"])

@@ -108,6 +108,9 @@ export function applyLiveReply(current, move, nextId, reply) {
   // Кандидат уже ушёл дальше: ответ интервьюера устарел.
   if (!current || current.status !== 'active' || current.queue[0]?.id !== nextId) return current;
   const next = current.queue[0];
+  const list = value => (Array.isArray(value) ? value : typeof value === 'string' && value.trim() ? [value] : [])
+    .filter(item => typeof item === 'string' && item.trim());
+  reply = { ...reply, answers: list(reply.answers), reveal: list(reply.reveal), newFacts: list(reply.newFacts) };
   const patch = {
     pendingReply: false,
     lastReaction: reply.reaction || '',
