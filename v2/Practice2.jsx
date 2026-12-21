@@ -1,6 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, BookOpen, Check, Clock3, FileText, X } from 'lucide-react';
 import { api2 } from '../api/client.js';
+import { FactView, Narrative } from './Facts.jsx';
+import { Countdown, DefenseView, HintButton, LearningView, Materials, QuickView, Rating, TakehomeEditor } from './Modes2.jsx';
+
+export { FactView, Narrative };
 import { track } from '../api/analytics.js';
 import '../interviews/interview.css';
 import './practice2.css';
@@ -9,9 +13,12 @@ import './practice2.css';
 // Скрытая причина и сильный подход приходят с сервера только после завершения.
 
 const MODES = [
-  { id: 'interview', label: 'Собеседование', hint: 'Свободный диалог, подробный разбор в конце' },
-  { id: 'full', label: 'Полный кейс', hint: 'Самостоятельная проработка с материалами' },
-  { id: 'quick', label: 'Быстрая практика', hint: 'Один навык, ответ и разбор за 3–7 минут' },
+  { id: 'quick', label: 'Быстрая практика', time: '3–7 мин', hint: 'Один навык: ответ, разбор, исправление' },
+  { id: 'learning', label: 'Обучение', time: '10–20 мин', hint: 'Выбор, последствия, объяснение, ещё попытка' },
+  { id: 'full', label: 'Полный кейс', time: '20–40 мин', hint: 'Сам проходишь кейс с материалами' },
+  { id: 'interview', label: 'Собеседование', time: '20–45 мин', hint: 'Свободный диалог, подробный разбор в конце' },
+  { id: 'takehome', label: 'Тестовое', time: 'Без таймера', hint: 'Развёрнутое решение, затем защита' },
+  { id: 'research', label: 'Интервью с пользователем', time: '10–15 мин', hint: 'Вопросы респонденту. Есть не во всех кейсах' },
 ];
 const GRADES = [['junior', 'Junior'], ['middle', 'Middle'], ['senior', 'Senior']];
 const DRAFT_KEY = id => `htc2_draft_${id}`;
@@ -28,23 +35,6 @@ function readDraft(id) {
 }
 function writeDraft(id, text) {
   try { text ? localStorage.setItem(DRAFT_KEY(id), text) : localStorage.removeItem(DRAFT_KEY(id)); } catch { /* приватный режим */ }
-}
-
-export function Narrative({ text }) {
-  return <div className="p2-narrative">{(text || '').split(/\n{2,}/).map((p, i) => <p key={i}>{p}</p>)}</div>;
-}
-
-export function FactView({ fact }) {
-  return <section className="iv-data p2-fact" aria-label={fact.title}>
-    <p className="p2-fact-label"><strong>{fact.title}</strong> <small>· {[fact.source, fact.period].filter(Boolean).join(', ')}</small></p>
-    {fact.text && <p>{fact.text}</p>}
-    {fact.rows?.length > 0 && <div className="p2-table-wrap"><table aria-label={fact.title}>
-      {fact.columns?.length > 0 && <thead><tr>{fact.columns.map(c => <th key={c} scope="col">{c}</th>)}</tr></thead>}
-      <tbody>{fact.rows.map((row, i) => <tr key={i}>{row.map((cell, j) => j === 0
-        ? <th key={j} scope="row">{String(cell)}</th> : <td key={j}>{typeof cell === 'number' ? cell.toLocaleString('ru-RU') : cell}</td>)}</tr>)}</tbody>
-    </table></div>}
-    {fact.base && <small>База: {fact.base}</small>}
-  </section>;
 }
 
 function ReplyView({ reply }) {
@@ -109,7 +99,7 @@ function Debrief({ attempt, onRetry, retrying, onStudy, onNew }) {
       <div><strong>{e.hints || 0}</strong><span>Подсказок</span></div>
     </section>
     <p className="p2-meta">{[e.grade && `Грейд ${e.grade}`, minutes(e.duration_ms), e.completeness, e.version.source === 'local' ? 'Проверка без модели: правила и арифметика кодом' : 'Проверка моделью с проверкой цитат'].filter(Boolean).join(' · ')}</p>
-    {e.preliminary && <p className="iv-warning">Предварительная оценка: проявлено {fmt(e.coverage)}% навыков кейса. Остальные не оценивались, потому что до них не дошли.</p>}
+    {e.preliminary && <p className="iv-warning">{e.label && e.label !== 'Предварительная оценка' ? `${e.label}. ` : 'Предварительная оценка. '}Проявлено {fmt(e.coverage)}% навыков кейса, остальные не оценивались, потому что до них не дошли.</p>}
     {e.strengths.length > 0 && <section className="iv-bubble"><h2>Что получилось</h2><ul>{e.strengths.map(s => <li key={s.criterion_id}>
       <strong>{s.label}.</strong> {s.text}{s.quote && <blockquote>«{s.quote.quote}» <small>ход {s.quote.turn_id}</small></blockquote>}</li>)}</ul></section>}
     {error ? <section className="iv-bubble p2-error">
@@ -142,9 +132,10 @@ function Debrief({ attempt, onRetry, retrying, onStudy, onNew }) {
       <summary>Оценка по навыкам</summary>
       <ul className="p2-criteria">{e.criteria.map(c => <li key={c.criterion_id}>
         <details onToggle={ev => ev.currentTarget.open && event('evaluation_criterion_opened', attempt, { criterion: c.criterion_id })}>
-          <summary><span>{c.label}</span><b>{c.status === 'observed' ? `${c.score} из 4` : 'не проявлен'}</b><small>вес {fmt(c.weight * 100)}%</small></summary>
+          <summary><span>{c.label}</span><b>{c.status === 'observed' ? `${c.score} из 4` : c.status === 'not_required' ? 'не требуется' : 'не проявлен'}</b><small>{c.weight ? `вес ${fmt(c.weight * 100)}%` : ''}</small></summary>
           {c.evidence_quotes.map(q => <blockquote key={q.turn_id + q.quote}>«{q.quote}» <small>ход {q.turn_id}</small></blockquote>)}
-          {c.status !== 'observed' && <p className="p2-muted">Не было возможности проявить этот навык — в итог не входит.</p>}
+          {c.status === 'not_observed' && <p className="p2-muted">Не было возможности проявить этот навык — в итог не входит.</p>}
+          {c.status === 'not_required' && <p className="p2-muted">{c.note || 'Не требуется'} — в итог не входит.</p>}
           {c.gap && <p>Чего не хватило: {c.gap}</p>}
           {c.improvement && <p>Как усилить: {c.improvement}</p>}
         </details></li>)}</ul>
@@ -160,6 +151,16 @@ const TYPE_LABELS = {
   growth: 'Рост', monetization: 'Монетизация', pricing: 'Цены', strategy: 'Стратегия', market_sizing: 'Оценка рынка',
   economics: 'Юнит-экономика', segmentation: 'Сегментация', retention: 'Удержание', activation: 'Активация',
   product_sense: 'Product Sense', design: 'Дизайн и улучшение продукта', generated: 'Новый сценарий',
+};
+const RESULTS = {
+  quick: 'балл одного навыка и исправление', learning: 'объяснение каждого выбора', full: 'разбор по всем навыкам кейса',
+  interview: 'подробный разбор с цитатами твоих ответов', takehome: 'оценка решения и отдельная оценка защиты',
+  research: 'оценка вопросов: открытые, про прошлый опыт, без наведения, факты отдельно от выводов',
+};
+const GRADE_NOTES = {
+  junior: 'Junior: базовые данные сразу, экономика и стратегия не оцениваются.',
+  middle: 'Middle: сам уточняешь цель и сопоставляешь источники.',
+  senior: 'Senior: добавлены экономика и решение при конфликте целей, новые вводные приходят раньше.',
 };
 const GRADE_LABELS = { junior: 'Junior', middle: 'Middle', senior: 'Senior' };
 
@@ -186,11 +187,13 @@ export function ShareView({ caseId, onStart }) {
   </div>;
 }
 
-export function Catalog({ cases, attempts = [], industries = [], onStart, onGenerate, onContinue, busy, generateNote = '', exhausted = false }) {
+export function Catalog({ cases, attempts = [], industries = [], onStart, onGenerate, onContinue, busy, generateNote = '', exhausted = false, onGrowth = () => {} }) {
   const [filters, setFilters] = useState({ industry: '', skill: '', type: '', source: '', time: '', grade: '', company: '' });
   const [mode, setMode] = useState('interview');
   const [grade, setGrade] = useState('middle');
   const [genIndustry, setGenIndustry] = useState('');
+  const [settings, setSettings] = useState({ timeLimitMin: null, hints: true, strictness: 'normal' });
+  const modeInfo = MODES.find(m => m.id === mode);
   const [copied, setCopied] = useState('');
   const options = useMemo(() => ({
     industry: [...new Set(cases.map(c => c.industry))],
@@ -205,7 +208,8 @@ export function Catalog({ cases, attempts = [], industries = [], onStart, onGene
     && (!filters.type || (c.types || []).includes(filters.type))
     && (!filters.grade || (c.grades || []).includes(filters.grade))
     && (!filters.company || c.company === filters.company)
-    && (!filters.time || (filters.time === 'short' ? c.minutes <= 25 : c.minutes > 25)));
+    && (!filters.time || (filters.time === 'short' ? c.minutes <= 25 : c.minutes > 25))
+    && (mode !== 'research' || c.hasRespondents));
   const set = (key, value) => setFilters(f => ({ ...f, [key]: value }));
   const active = attempts.filter(a => a.status === 'active');
   async function share(c) {
@@ -221,8 +225,19 @@ export function Catalog({ cases, attempts = [], industries = [], onStart, onGene
         {a.title} <small>· {a.turns} ходов</small> <ArrowRight size={16}/></button></li>)}</ul>
     </section>}
     <fieldset className="p2-modes"><legend>Формат</legend>{MODES.map(m => <button type="button" key={m.id} aria-pressed={mode === m.id} onClick={() => setMode(m.id)}>
-      <strong>{m.label}</strong><small>{m.hint}</small></button>)}</fieldset>
+      <strong>{m.label}</strong><small>{m.time} · {m.hint}</small></button>)}</fieldset>
     <fieldset className="p2-grades"><legend>Грейд</legend>{GRADES.map(([id, label]) => <button type="button" key={id} aria-pressed={grade === id} onClick={() => setGrade(id)}>{label}</button>)}</fieldset>
+    <p className="p2-meta" aria-live="polite">До старта: {modeInfo.time}. Результат — {RESULTS[mode]}. {GRADE_NOTES[grade]}</p>
+    <details className="p2-settings"><summary>Расширенная настройка</summary>
+      <div className="p2-settings-grid">
+        <label>Ограничение времени<select value={settings.timeLimitMin || ''} disabled={mode === 'takehome' || mode === 'learning'} onChange={e => setSettings(v => ({ ...v, timeLimitMin: e.target.value ? Number(e.target.value) : null }))}>
+          <option value="">Без ограничения</option><option value="10">10 минут</option><option value="20">20 минут</option><option value="30">30 минут</option><option value="45">45 минут</option></select></label>
+        <label>Строгость<select value={settings.strictness} onChange={e => setSettings(v => ({ ...v, strictness: e.target.value, hints: e.target.value === 'strict' ? false : v.hints }))}>
+          <option value="normal">Обычная</option><option value="strict">Строгая: без подсказок, порог полноты 85%</option></select></label>
+        <label className="p2-check"><input type="checkbox" checked={settings.hints} disabled={settings.strictness === 'strict'} onChange={e => setSettings(v => ({ ...v, hints: e.target.checked }))}/> Подсказки</label>
+        <p className="p2-muted">Язык: русский. Ввод текстом.</p>
+      </div>
+    </details>
     <section className="iv-bubble p2-generate" aria-label="Новый сценарий">
       <h2>Новый сценарий</h2>
       <p className="p2-muted">Генератор собирает новый мир кейса: числа, причину и данные считает код до первого вопроса. Повторов прошлых сценариев не будет.</p>
@@ -231,10 +246,10 @@ export function Catalog({ cases, attempts = [], industries = [], onStart, onGene
           <option value="">Любая отрасль</option>
           {industries.map(i => <option key={i.name} value={i.name}>{i.name} · осталось {i.left}</option>)}
         </select>
-        <button type="button" className="iv-primary" disabled={busy} onClick={() => onGenerate(genIndustry, false, mode, grade)}>{busy === 'generate' ? 'Собираем…' : 'Новый кейс'} <ArrowRight size={18}/></button>
+        <button type="button" className="iv-primary" disabled={busy} onClick={() => onGenerate(genIndustry, false, mode, grade, settings)}>{busy === 'generate' ? 'Собираем…' : 'Новый кейс'} <ArrowRight size={18}/></button>
       </div>
       {generateNote && <p className="p2-note" role="status">{generateNote}</p>}
-      {exhausted && <button type="button" className="iv-text-button" onClick={() => onGenerate(genIndustry, true, mode, grade)}>Повторить знакомый контекст с другими числами</button>}
+      {exhausted && <button type="button" className="iv-text-button" onClick={() => onGenerate(genIndustry, true, mode, grade, settings)}>Повторить знакомый контекст с другими числами</button>}
     </section>
     <div className="p2-filters" role="group" aria-label="Фильтры">
       <select aria-label="Отрасль" value={filters.industry} onChange={e => set('industry', e.target.value)}><option value="">Все отрасли</option>{options.industry.map(v => <option key={v}>{v}</option>)}</select>
@@ -245,10 +260,12 @@ export function Catalog({ cases, attempts = [], industries = [], onStart, onGene
       <select aria-label="Источник" value={filters.source} onChange={e => set('source', e.target.value)}><option value="">Любой источник</option>{options.source.map(v => <option key={v}>{v}</option>)}</select>
       <select aria-label="Время" value={filters.time} onChange={e => set('time', e.target.value)}><option value="">Любое время</option><option value="short">До 25 минут</option><option value="long">Больше 25 минут</option></select>
     </div>
+    {mode === 'research' && <p className="p2-note">Показаны кейсы с респондентом. Ответы респондента — симуляция по профилю, а не реальное исследование.</p>}
+    <p><button type="button" className="iv-text-button" onClick={onGrowth}>Навыки, упражнения, вакансия и своё тестовое <ArrowRight size={16}/></button></p>
     {shown.length === 0 && <p className="p2-muted">Под эти фильтры кейсов нет.</p>}
     <ul className="p2-cards">{shown.map(c => {
       const st = caseStatus(c, attempts);
-      return <li key={c.id} className="p2-card-wrap"><button type="button" className="iv-card p2-card" disabled={!!busy} onClick={() => st.active ? onContinue(st.active.id) : onStart(c, mode, grade)}>
+      return <li key={c.id} className="p2-card-wrap"><button type="button" className="iv-card p2-card" disabled={!!busy} onClick={() => st.active ? onContinue(st.active.id) : onStart(c, mode, grade, settings)}>
         <span><small>{c.source.label} · {c.industry}{c.company ? ` · ${c.company}` : ''}</small><strong>{c.title}</strong>
           <small>{(c.types || []).filter(t => TYPE_LABELS[t]).slice(0, 2).map(t => TYPE_LABELS[t]).join(' · ')}{c.skillLabels?.length ? ' · ' + c.skillLabels.slice(0, 3).join(', ') : ''}</small>
           <small className="p2-status">{st.status}{st.best !== null ? ` · лучший результат ${fmt(st.best, 1)} из 100` : ''}</small></span>
@@ -260,7 +277,7 @@ export function Catalog({ cases, attempts = [], industries = [], onStart, onGene
   </div>;
 }
 
-export default function Practice2({ attemptId: initialId = null, onAttemptChange = () => {}, onStudy = () => {}, onBack = () => {} }) {
+export default function Practice2({ attemptId: initialId = null, autoStart = null, onAttemptChange = () => {}, onStudy = () => {}, onBack = () => {}, onGrowth = () => {} }) {
   const [cases, setCases] = useState([]);
   const [attempt, setAttempt] = useState(null);
   const [draft, setDraft] = useState('');
@@ -299,26 +316,33 @@ export default function Practice2({ attemptId: initialId = null, onAttemptChange
     return () => window.removeEventListener('pagehide', onLeave);
   }, [attempt?.id, attempt?.status]);
 
-  async function start(c, mode, grade) {
+  useEffect(() => {
+    if (!autoStart || initialId) return;
+    api2.case(autoStart.caseId).then(c => start(c, autoStart.mode || 'interview', autoStart.grade || 'middle', {}, autoStart.focus))
+      .catch(err => setError(err.message));
+  }, []);
+
+  async function start(c, mode, grade, settings = {}, focus = null) {
     setBusy('start'); setError('');
     event('case_selected', null, { caseId: c.id, mode, grade });
     try {
-      const data = await api2.start({ caseId: c.id, mode, grade });
+      const data = await api2.start({ caseId: c.id, mode, grade, settings, ...(focus ? { focus } : {}) });
       setAttempt(data); setDraft(''); startedAt.current = Date.now();
       try { localStorage.setItem(LAST_KEY, data.id); } catch { /* ignore */ }
       onAttemptChange(data.id);
-      event('case_started', data); event('interview_started', data);
+      event('case_started', data);
+      if (mode === 'interview') { event('interview_started', data); event('interview_question_received', data, { question: 'opening' }); }
     } catch (err) { setError(err.message); } finally { setBusy(''); }
   }
 
-  async function generateCase(industry, repeat, mode, grade) {
+  async function generateCase(industry, repeat, mode, grade, settings) {
     setBusy('generate'); setError(''); setGenerateNote(''); setExhausted(false);
     try {
       const data = await api2.generate({ industry: industry || null, repeat });
       if (data.exhausted) { setExhausted(true); setGenerateNote(data.message); return; }
       if (data.message) setGenerateNote(data.message);
       setBusy('');
-      await start(data.case, mode, grade);
+      await start(data.case, mode, grade, settings);
     } catch (err) { setError(err.message); } finally { setBusy(''); }
   }
 
@@ -328,10 +352,10 @@ export default function Practice2({ attemptId: initialId = null, onAttemptChange
       .catch(() => setError('Попытка не найдена.')).finally(() => setBusy(''));
   }
 
-  async function send(e) {
+  async function send(e, textOverride) {
     e?.preventDefault();
-    const text = draft.trim();
-    if (!text || pending.current) return;
+    const text = (textOverride ?? draft).trim();
+    if (!text || pending.current) return null;
     pending.current = true; setBusy('turn'); setError('');
     const clientTurnId = `${attempt.id}-${attempt.turns.length + 1}`;
     try {
@@ -340,27 +364,42 @@ export default function Practice2({ attemptId: initialId = null, onAttemptChange
       event('interview_answer_submitted', next, { length: text.length });
       const facts = reply.items.filter(i => i.kind === 'fact');
       if (facts.length) facts.forEach(f => event('case_data_revealed', next, { factId: f.fact.id }));
-      if (reply.items.some(i => i.kind === 'missing')) event('case_data_requested', next, { result: 'missing' });
-      if (reply.followup) event('interview_followup_received', next, { followup: reply.followup.id });
+      if (reply.items.some(i => ['fact', 'repeat', 'missing'].includes(i.kind))) event('case_data_requested', next, { result: facts.length ? 'revealed' : 'missing_or_repeat' });
+      if (next.map.filter(r => r.kind === 'Гипотеза').length > attempt.map.filter(r => r.kind === 'Гипотеза').length) event('case_hypothesis_submitted', next);
+      if (reply.followup) { event('interview_followup_received', next, { followup: reply.followup.id }); event('interview_question_received', next, { question: reply.followup.id }); }
+      return next;
     } catch (err) {
       setError(`${err.message} Ответ сохранён в черновике — отправь ещё раз.`);
+      return null;
     } finally { pending.current = false; setBusy(''); }
   }
 
-  async function finish() {
+  async function finish(reason = 'done', current = attempt) {
     setBusy('finish'); setError('');
-    event('evaluation_started', attempt);
+    event('evaluation_started', current);
     try {
-      const data = await api2.finish(attempt.id);
+      const data = await api2.finish(current.id, reason);
       setAttempt(data); writeDraft(data.id, '');
-      event('case_completed', data); event('interview_completed', data);
+      event('case_solution_submitted', data, { reason });
+      event('case_completed', data); if (data.mode === 'interview') event('interview_completed', data);
       event('evaluation_completed', data, { total: data.evaluation?.total, coverage: data.evaluation?.coverage });
       event('evaluation_feedback_viewed', data);
       if (data.evaluation?.main_error) event('theory_recommended', data, { criterion: data.evaluation.main_error.criterion_id });
+      refreshLists();
     } catch (err) {
-      event('evaluation_failed', attempt);
+      event('evaluation_failed', current);
       setError(err.message);
     } finally { setBusy(''); }
+  }
+
+  async function quickAnswer(e) {
+    const next = await send(e);
+    if (next) await finish('done', next);
+  }
+
+  async function submitTakehome(text) {
+    const next = await send(null, text);
+    if (next) await finish('done', next);
   }
 
   async function retry(criterionId, answer) {
@@ -385,7 +424,7 @@ export default function Practice2({ attemptId: initialId = null, onAttemptChange
       {shareId ? <ShareView caseId={shareId} onStart={start}/>
         : busy === 'load' ? <p role="status">Загружаем попытку…</p>
           : <Catalog cases={cases} attempts={attempts} industries={industries} busy={busy} onStart={start} onGenerate={generateCase}
-            onContinue={continueAttempt} generateNote={generateNote} exhausted={exhausted}/>}
+            onContinue={continueAttempt} generateNote={generateNote} exhausted={exhausted} onGrowth={onGrowth}/>}
     </>}
     {attempt && <>
       <div className="p2-top">
@@ -394,31 +433,48 @@ export default function Practice2({ attemptId: initialId = null, onAttemptChange
       </div>
       <h1 className="p2-title">{attempt.case.title}</h1>
       <p className="p2-meta">{attempt.case.source.label} · {attempt.case.industry} · {MODES.find(m => m.id === attempt.mode)?.label || attempt.mode} · {attempt.grade}</p>
+      {attempt.deadline && attempt.status === 'active' && <Countdown deadline={attempt.deadline} onExpire={() => finish('time')}/>}
       {attempt.status !== 'finished' && <>
-        <div className="iv-bubble p2-ask p2-opening"><small>Интервьюер</small><Narrative text={attempt.case.brief.narrative}/></div>
+        <div className="iv-bubble p2-ask p2-opening"><small>{attempt.mode === 'interview' ? 'Интервьюер' : 'Условие'}</small><Narrative text={attempt.case.brief.narrative}/></div>
         {attempt.case.openFacts.length > 0 && <details className="iv-opened"><summary>Исходные данные ({attempt.case.openFacts.length})</summary>
           {attempt.case.openFacts.map(f => <FactView key={f.id} fact={f}/>)}</details>}
-        <ol className="p2-turns" aria-label="Ход собеседования">{attempt.turns.map(t => <li key={t.id}>
+        {attempt.mode === 'quick' && <QuickView attempt={attempt}/>}
+        {attempt.mode === 'learning' && <LearningView attempt={attempt} onAttempt={setAttempt} onEvent={event}
+          onDone={() => start(attempt.case, 'interview', attempt.grade, attempt.settings)}/>}
+        {['full', 'takehome'].includes(attempt.mode) && <Materials attempt={attempt} onAttempt={setAttempt} onEvent={event}/>}
+        {!['learning', 'takehome'].includes(attempt.mode) && <ol className="p2-turns" aria-label="Ход работы">{attempt.turns.map(t => <li key={t.id}>
           <div className="p2-me"><small>Ты · ход {t.id}</small><p>{t.text}</p></div>
           <ReplyView reply={t.reply}/>
-        </li>)}</ol>
-        {attempt.map.length > 0 && <details className="iv-map p2-map"><summary>Карта решений ({attempt.map.length})</summary>
+        </li>)}</ol>}
+        {attempt.map.length > 0 && attempt.mode !== 'quick' && <details className="iv-map p2-map"><summary>Карта решений ({attempt.map.length})</summary>
           <dl>{attempt.map.map((row, i) => <div key={i}><dt>{row.kind}{row.status === 'replaced' ? ' · заменено' : ''} · ход {row.turn}</dt><dd>{row.text}</dd></div>)}</dl></details>}
         {error && <p className="iv-warning" role="alert">{error}</p>}
-        <form className="iv-form p2-form" onSubmit={send}>
+        {['interview', 'full'].includes(attempt.mode) && <HintButton attempt={attempt} onAttempt={setAttempt} onEvent={event}/>}
+        {attempt.mode === 'takehome' && <TakehomeEditor attempt={attempt} onSubmit={submitTakehome} busy={!!busy}/>}
+        {attempt.mode === 'quick' && <form className="iv-form p2-form" onSubmit={quickAnswer}>
+          <label>Твой ответ
+            <textarea value={draft} rows={5} maxLength={4000} onChange={e => setDraft(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) quickAnswer(e); }}/>
+          </label>
+          <button className="iv-primary" type="submit" disabled={!draft.trim() || !!busy}>{busy ? 'Проверяем…' : 'Проверить ответ'} <ArrowRight size={18}/></button>
+        </form>}
+        {attempt.mode === 'research' && attempt.respondent && <p className="p2-note">Ты разговариваешь с респондентом: {attempt.respondent.name}. {attempt.respondent.context}. Ответы — симуляция по профилю. Вывод для команды начни со слова «Вывод» или «Факт».</p>}
+        {['interview', 'full', 'research'].includes(attempt.mode) && <form className="iv-form p2-form" onSubmit={send}>
           <label>Твой ответ
             <textarea value={draft} rows={5} maxLength={4000} onChange={e => setDraft(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send(e); }}
-              placeholder="Можно сразу несколько действий: уточнить цель, запросить данные, предложить версию"/>
+              placeholder={attempt.mode === 'full' ? 'Пиши решение по частям: цель, вывод из данных, версия, решение, метрики, риски, итог' : 'Можно сразу несколько действий: уточнить цель, запросить данные, предложить версию'}/>
           </label>
           <button className="iv-primary" type="submit" disabled={!draft.trim() || !!busy}>{busy === 'turn' ? 'Отправляем…' : 'Ответить'} <ArrowRight size={18}/></button>
-          <button className="iv-card p2-finish" type="button" disabled={!!busy || attempt.turns.length === 0} onClick={finish}>{busy === 'finish' ? 'Проверяем ответы…' : 'Завершить и получить разбор'}</button>
-        </form>
+          <button className="iv-card p2-finish" type="button" disabled={!!busy || attempt.turns.length === 0} onClick={() => finish()}>{busy === 'finish' ? 'Проверяем ответы…' : 'Завершить и получить разбор'}</button>
+        </form>}
       </>}
       {attempt.status === 'finished' && <>
         {error && <p className="iv-warning" role="alert">{error}</p>}
-        {!attempt.evaluation && <button className="iv-primary" type="button" onClick={finish} disabled={!!busy}>Получить разбор</button>}
+        {!attempt.evaluation && <button className="iv-primary" type="button" onClick={() => finish()} disabled={!!busy}>Получить разбор</button>}
         <Debrief attempt={attempt} onRetry={retry} retrying={retrying} onStudy={onStudy} onNew={toCatalog}/>
+        {attempt.mode === 'takehome' && attempt.evaluation && <DefenseView attempt={attempt} onAttempt={setAttempt} onEvent={event}/>}
+        {attempt.evaluation && <Rating onRate={rating => event('evaluation_rating_submitted', attempt, { rating })}/>}
         <details className="iv-bubble"><summary>История ходов ({attempt.turns.length})</summary>
           <ol className="p2-turns">{attempt.turns.map(t => <li key={t.id}><div className="p2-me"><small>Ход {t.id}</small><p>{t.text}</p></div></li>)}</ol></details>
       </>}

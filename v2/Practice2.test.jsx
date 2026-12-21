@@ -18,7 +18,8 @@ const caseCard = { id: 'school', title: 'Почему ученики не воз
   types: ['diagnostics'], grades: ['junior', 'middle', 'senior'],
   openFacts: [{ id: 'F_base', title: 'Вторые оплаты', text: '928 из 5 000', source: 'Аналитика' }] };
 const bankCard = { ...caseCard, id: 'bank', title: 'Клиенты не доходят до подписания', industry: 'Банк', types: ['experiment'], minutes: 40 };
-const base = { id: 'a1', case: caseCard, mode: 'interview', grade: 'middle', status: 'active', turns: [], revealed: [], map: [], events: [], retries: [], evaluation: null };
+const base = {
+  materials: [], rubric: [], settings: { hints: true }, hints: 0, deadline: null, learning: null, learningLog: [], draft: '', defense: null, id: 'a1', case: caseCard, mode: 'interview', grade: 'middle', status: 'active', turns: [], revealed: [], map: [], events: [], retries: [], evaluation: null };
 const fact = { id: 'F_funnel', title: 'Путь до второй оплаты', source: 'Аналитика', columns: ['Шаг', 'Было', 'Стало'], rows: [['Прошли урок', 4800, 5000]] };
 const turn = { id: 1, text: '1. Напомнить.\n2. Бронь.', labels: ['Напомнить.', 'Бронь.'], reply: { turn: 1, items: [{ kind: 'fact', fact }], followup: { id: 'hypothesis', text: 'Какая у тебя версия причины?' } } };
 const evaluation = {
@@ -63,7 +64,7 @@ describe('Каталог 2.0', () => {
     fireEvent.click(screen.getByRole('button', { name: /Новый кейс/ }));
     expect(await screen.findByText(/закончились/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Повторить знакомый контекст/ }));
-    await waitFor(() => expect(api2.start).toHaveBeenCalledWith({ caseId: 'gen-1', mode: 'interview', grade: 'middle' }));
+    await waitFor(() => expect(api2.start).toHaveBeenCalledWith(expect.objectContaining({ caseId: 'gen-1', mode: 'interview', grade: 'middle' })));
     expect(api2.generate.mock.calls[1][0]).toEqual({ industry: 'Финтех', repeat: true });
   });
 
@@ -82,7 +83,7 @@ describe('Каталог 2.0', () => {
     expect(await screen.findByText('С чего начнёшь?')).toBeTruthy();
     expect(screen.queryByText(/Карта решений/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Решить этот кейс/ }));
-    await waitFor(() => expect(api2.start).toHaveBeenCalledWith({ caseId: 'school', mode: 'interview', grade: 'middle' }));
+    await waitFor(() => expect(api2.start).toHaveBeenCalledWith(expect.objectContaining({ caseId: 'school', mode: 'interview', grade: 'middle' })));
   });
 });
 
@@ -92,7 +93,7 @@ describe('Кейсы 2.0', () => {
     render(<Practice2 onStudy={onStudy}/>);
     fireEvent.click(await screen.findByRole('button', { name: /Почему ученики не возвращаются/ }));
 
-    expect(api2.start).toHaveBeenCalledWith({ caseId: 'school', mode: 'interview', grade: 'middle' });
+    expect(api2.start).toHaveBeenCalledWith(expect.objectContaining({ caseId: 'school', mode: 'interview', grade: 'middle' }));
     // Легенда целиком, абзацами, без полей
     const opening = await screen.findByText('С чего начнёшь?');
     expect(opening.closest('.p2-narrative').querySelectorAll('p')).toHaveLength(3);

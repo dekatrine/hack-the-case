@@ -13,6 +13,8 @@ import { guideCaseRoute } from './cases/caseWriting.js';
 import CaseFlow from './CaseFlow.jsx';
 import Interview from './interviews/Interview.jsx';
 import Practice2 from './v2/Practice2.jsx';
+import Growth2 from './v2/Growth2.jsx';
+import QuickStart2 from './v2/QuickStart2.jsx';
 import { parseRoute, routePath } from './lib/route.js';
 import { caseTitle, titleOf } from './cases/caseTitle.js';
 import { readDraft, readRuns } from './interviews/storage.js';
@@ -211,7 +213,9 @@ export default function MvpApp({ initialScreen = 'home' }) {
   const [interviewRun, setInterviewRun] = useState(initialRoute.runId || null);
   const [interviewKey, setInterviewKey] = useState(0);
   const [attempt2, setAttempt2] = useState(initialRoute.attemptId || null);
-  const [libFilter, setLibFilter] = useState(() => { if (initialRoute.tab) return initialRoute.tab; try { return loadCases().length > 0 || readRuns().length === 0 ? 'self' : 'interview'; } catch { return 'self'; } });
+  const [growthTab, setGrowthTab] = useState(initialRoute.screen === 'growth2' ? initialRoute.tab : 'skills');
+  const [autoStart2, setAutoStart2] = useState(null);
+  const [libFilter, setLibFilter] = useState(() => { if (initialRoute.tab && initialRoute.screen !== 'growth2') return initialRoute.tab; try { return loadCases().length > 0 || readRuns().length === 0 ? 'self' : 'interview'; } catch { return 'self'; } });
   const [profile, setProfile] = useState(readOnboarding);
   const [selected, setSelected] = useState(initialRoute.caseId || null);
   const routeReady = useRef(false);
@@ -219,7 +223,7 @@ export default function MvpApp({ initialScreen = 'home' }) {
   const lastPath = useRef(null);
   const replaceNext = useRef(false);
   useEffect(() => {
-    const path = routePath({ screen, tab: libFilter, caseId: selected, runId: interviewRun, attemptId: attempt2 });
+    const path = routePath({ screen, tab: screen === 'growth2' ? growthTab : libFilter, caseId: selected, runId: interviewRun, attemptId: attempt2 });
     if (fromHistory.current || !routeReady.current) {
       fromHistory.current = false;
       routeReady.current = true;
@@ -231,7 +235,7 @@ export default function MvpApp({ initialScreen = 'home' }) {
       window.history[sameStep ? 'replaceState' : 'pushState'](null, '', path);
     }
     lastPath.current = path;
-  }, [screen, libFilter, selected, interviewRun, attempt2]);
+  }, [screen, libFilter, selected, interviewRun, attempt2, growthTab]);
   useEffect(() => {
     const onPop = () => {
       const route = parseRoute(window.location.pathname);
@@ -239,7 +243,8 @@ export default function MvpApp({ initialScreen = 'home' }) {
       fromHistory.current = true;
       setError(''); setReviewError('');
       setScreen(known ? route.screen : 'library');
-      if (route.tab) setLibFilter(route.tab);
+      if (route.tab && route.screen === 'growth2') setGrowthTab(route.tab);
+      else if (route.tab) setLibFilter(route.tab);
       if (route.caseId && known) { setSelected(route.caseId); setAttemptIndex(null); }
       if (route.screen === 'cases2') setAttempt2(route.attemptId || null);
       if (route.screen === 'interviews') {
@@ -462,7 +467,10 @@ export default function MvpApp({ initialScreen = 'home' }) {
   };
   const hasChanges = active && hasAttemptChanges(active, attempts.at(-1));
 
-  if (screen === 'cases2') return <Practice2 key={attempt2 && attempt2.startsWith('share:') ? attempt2 : 'p2'} attemptId={attempt2} onAttemptChange={id => setAttempt2(id)} onBack={() => { setAttempt2(null); go('library'); }} onStudy={(target, params = {}) => { setAttempt2(null); if (params.lessonId) setStudyLesson(params.lessonId); if (params.chapter) setBookChapter(params.chapter); go(target); }}/>;
+  const study2 = (target, params = {}) => { setAttempt2(null); if (params.lessonId) setStudyLesson(params.lessonId); if (params.chapter) setBookChapter(params.chapter); go(target); };
+  const start2 = (caseId, mode = 'interview', focus = null) => { setAttempt2(null); setAutoStart2({ caseId, mode, focus, at: Date.now() }); go('cases2'); };
+  if (screen === 'growth2') return <Growth2 key={growthTab} tab={growthTab} onBack={() => go('library')} onStudy={study2} onStartCase={start2}/>;
+  if (screen === 'cases2') return <Practice2 key={autoStart2 ? `auto-${autoStart2.at}` : attempt2 && attempt2.startsWith('share:') ? attempt2 : 'p2'} autoStart={autoStart2} onGrowth={() => { setGrowthTab('skills'); go('growth2'); }} attemptId={attempt2} onAttemptChange={id => { setAttempt2(id); if (id) setAutoStart2(null); }} onBack={() => { setAttempt2(null); go('library'); }} onStudy={(target, params = {}) => { setAttempt2(null); if (params.lessonId) setStudyLesson(params.lessonId); if (params.chapter) setBookChapter(params.chapter); go(target); }}/>;
   if (screen === 'interviews') return <Interview key={interviewKey} start={interviewStart} onRunChange={(runId, auto) => { replaceNext.current = auto; setInterviewRun(runId || null); }} onMenu={() => { setInterviewStart(null); setInterviewRun(null); setLibFilter('interview'); go('library'); }} onExit={() => { setInterviewStart(null); setInterviewRun(null); go('home'); }} onStudy={(target, params = {}) => { setInterviewStart(null); setInterviewRun(null); setStudyLesson(params.lessonId || null); if (params.chapter) setBookChapter(params.chapter); if (target === 'cards') setTheorySavedOnly(false); go(target); }}/>;
 
   return <div className="mvp-app">
@@ -488,6 +496,7 @@ export default function MvpApp({ initialScreen = 'home' }) {
       {screen === 'theory' && <BookTheoryPage initialChapter={bookChapter} savedIds={savedTheory} onToggle={toggleTheory} onResume={active ? () => go('solve') : null}/>}
       {screen === 'cards' && <TheoryPage onOpenChapter={number => { setBookChapter(number); go('theory'); }} savedIds={savedTheory} onToggle={toggleTheory} initialSavedOnly={theorySavedOnly} onResume={active ? () => go('solve') : null}/>}
       {screen === 'home' && !profile && cases.length === 0 && readRuns().length === 0 && <Onboarding onDone={answers => { setProfile(answers); }}/>}
+      {screen === 'home' && <QuickStart2 onStart={start2} onCatalog={() => { setAttempt2(null); setAutoStart2(null); go('cases2'); }} onOwn={() => { setGrowthTab('own'); go('growth2'); }} onSkills={() => { setGrowthTab('skills'); go('growth2'); }}/>}
       {screen === 'home' && (profile || cases.length > 0 || readRuns().length > 0) && <Home preferred={preferredSkeleton(profile)} split={needsSplit(profile)} onStart={id => { setInterviewStart({ skeleton: id }); go('interviews'); }} onResume={id => { setInterviewStart({ open: id }); go('interviews'); }} onProgress={() => go('progress')} onLibrary={() => go('library')} onStudy={lessonId => { setStudyLesson(lessonId); go('learning'); }}/>}
       {screen === 'progress' && <Progress onStart={id => { setInterviewStart({ skeleton: id }); go('interviews'); }}/>}
       {screen === 'library' && <div className="mvp-lib-filter" role="group" aria-label="Тип практики">
