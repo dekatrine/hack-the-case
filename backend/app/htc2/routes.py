@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 from .. import db
 from .engine import item_label, new_state, process_turn
 from .evaluate import evaluate_attempt, evaluate_retry
+from .modes import MODE_INFO, defense_questions, hint, learning_answer, learning_public, quick_focus, quick_setup, rubric_for
 from .schema import SKILLS, public_fact
 from .worlds import get_world, load_worlds
 
@@ -57,6 +58,15 @@ def public_attempt(attempt: dict) -> dict:
         "map": decision_map(state), "events": state["events"], "opening": attempt.get("opening"),
         "evaluation": attempt.get("evaluation"), "retries": attempt.get("retries", []),
         "started_at": state["started_at"], "finished_at": state.get("finished_at"),
+        "focus": state.get("focus"), "quick": attempt.get("quick"), "settings": state.get("settings", {}),
+        "deadline": state.get("deadline"), "hints": state.get("hints", 0), "hintLog": state.get("hint_log", []),
+        "rubric": [{"id": c["id"], "label": SKILLS.get(c["id"].split(".")[0], c["id"]), "required": c["required"]} for c in state.get("rubric", [])],
+        "modeInfo": MODE_INFO.get(state["mode"]), "draft": attempt.get("draft", ""),
+        "materials": [{"id": f.id, "title": f.title, "opened": bool(state["revealed"].get(f.id))} for f in world.facts
+                      if f.reveal == "on_request"] if state["mode"] in ("full", "takehome") else [],
+        "learning": learning_public(world) if state["mode"] == "learning" else None,
+        "learningLog": attempt.get("learning_log", []),
+        "defense": attempt.get("defense"),
     }
     if state["status"] != "finished":
         data["evaluation"] = None
@@ -80,10 +90,19 @@ def decision_map(state: dict) -> list[dict]:
     return rows
 
 
+class Settings(BaseModel):
+    timeLimitMin: Optional[int] = Field(default=None, ge=5, le=90)
+    hints: bool = True
+    strictness: Literal["normal", "strict"] = "normal"
+    language: Literal["ru"] = "ru"
+
+
 class StartRequest(BaseModel):
     caseId: str = Field(max_length=80)
     mode: Mode = "interview"
     grade: Grade = "middle"
+    focus: Optional[str] = Field(default=None, max_length=24)
+    settings: Settings = Field(default_factory=Settings)
 
 
 class TurnRequest(BaseModel):
@@ -116,8 +135,25 @@ def start_attempt(payload: StartRequest, x_client_id: Optional[str] = Header(def
     if not world:
         raise HTTPException(status_code=404, detail="Кейс не найден")
     grade = payload.grade if payload.grade in world.grades else world.rubric.grade
-    attempt = {"id": secrets.token_urlsafe(12), "state": new_state(world, payload.mode, grade),
-               "opening": world.brief.question, "retries": []}
+    mode = payload.mode if payload.mode in MODE_INFO else "interview"
+    state = new_state(world, mode, grade)
+    settings = payload.settings.model_dump()
+    if settings["strictness"] == "strict":
+        settings["hints"] = False
+    state["settings"] = settings
+    if settings.get("timeLimitMin") and mode not in ("takehome", "learning"):
+        state["deadline"] = state["started_at"] + settings["timeLimitMin"] * 60_000
+    focus = quick_focus(world, payload.focus) if mode == "quick" else None
+    state["focus"] = focus
+    state["rubric"] = rubric_for(world, grade, mode, focus)
+    attempt = {"id": secrets.token_urlsafe(12), "state": state, "opening": world.brief.question, "retries": []}
+    if mode == "quick":
+        setup = quick_setup(world, focus)
+        for fid in setup["facts"]:
+            state["revealed"][fid] = 0
+        attempt["quick"] = {"question": setup["question"], "facts": setup["facts"]}
+    if grade == "junior" and mode in ("interview", "full") and world.fact("F_funnel"):
+        state["revealed"]["F_funnel"] = 0  # Junior получает базовые данные сразу (I03)
     _save(attempt, owner)
     return public_attempt(attempt)
 
@@ -152,14 +188,141 @@ def submit_turn(attempt_id: str, payload: TurnRequest, x_client_id: Optional[str
     state = attempt["state"]
     if state["status"] != "active":
         raise HTTPException(status_code=409, detail="Попытка уже завершена")
+    deadline = state.get("deadline")
+    if deadline and int(time.time() * 1000) > deadline + 5000:
+        raise HTTPException(status_code=409, detail="Время вышло. Ответ сохранён в черновике, работа будет оценена по сделанному.")
     world = get_world(state["case_id"], state["case_version"])
     reply = process_turn(world, state, payload.text, payload.clientTurnId)
+    if state["mode"] == "takehome":
+        attempt["draft"] = ""
     _save(attempt, owner)
     return {"reply": reply, "attempt": public_attempt(attempt)}
 
 
+def _active(attempt_id: str, owner: str) -> tuple[dict, dict]:
+    attempt = _load(attempt_id, owner)
+    if attempt["state"]["status"] != "active":
+        raise HTTPException(status_code=409, detail="Попытка уже завершена")
+    return attempt, attempt["state"]
+
+
+@router.post("/attempts/{attempt_id}/hint")
+def get_hint(attempt_id: str, x_client_id: Optional[str] = Header(default=None)):
+    """Подсказка следующего шага. Учитывается в самостоятельности, не в качестве (E03)."""
+    owner = _owner(x_client_id)
+    attempt, state = _active(attempt_id, owner)
+    if not state.get("settings", {}).get("hints", True):
+        raise HTTPException(status_code=403, detail="Подсказки выключены в настройках")
+    world = get_world(state["case_id"], state["case_version"])
+    text = hint(world, state)
+    state["hints"] = state.get("hints", 0) + 1
+    state.setdefault("hint_log", []).append({"turn": len(state["turns"]), "text": text})
+    _save(attempt, owner)
+    return {"hint": text, "attempt": public_attempt(attempt)}
+
+
+@router.post("/attempts/{attempt_id}/materials/{fact_id}")
+def open_material(attempt_id: str, fact_id: str, x_client_id: Optional[str] = Header(default=None)):
+    """Полный кейс и тестовое: материалы открываются по ID, как запрос данных (C04b)."""
+    owner = _owner(x_client_id)
+    attempt, state = _active(attempt_id, owner)
+    world = get_world(state["case_id"], state["case_version"])
+    fact = world.fact(fact_id)
+    if state["mode"] not in ("full", "takehome") or not fact or fact.reveal != "on_request":
+        raise HTTPException(status_code=404, detail="Таких материалов нет")
+    if not state["revealed"].get(fact_id):
+        state["revealed"][fact_id] = len(state["turns"]) + 1
+    _save(attempt, owner)
+    return {"fact": public_fact(fact), "attempt": public_attempt(attempt)}
+
+
+class DraftRequest(BaseModel):
+    text: str = Field(default="", max_length=20000)
+
+
+@router.put("/attempts/{attempt_id}/draft")
+def save_draft(attempt_id: str, payload: DraftRequest, x_client_id: Optional[str] = Header(default=None)):
+    """Тестовое: черновик развёрнутого решения хранится на сервере и редактируется без таймера."""
+    owner = _owner(x_client_id)
+    attempt, state = _active(attempt_id, owner)
+    attempt["draft"] = payload.text
+    _save(attempt, owner)
+    return {"saved": True, "updatedAt": attempt["updated_at"]}
+
+
+class LearningRequest(BaseModel):
+    step: str = Field(max_length=20)
+    option: str = Field(max_length=40)
+
+
+@router.post("/attempts/{attempt_id}/learning")
+def learning_choice(attempt_id: str, payload: LearningRequest, x_client_id: Optional[str] = Header(default=None)):
+    """Обучение: выбор → последствия → объяснение. Можно выбрать ещё раз, первая попытка сохраняется."""
+    owner = _owner(x_client_id)
+    attempt, state = _active(attempt_id, owner)
+    if state["mode"] != "learning":
+        raise HTTPException(status_code=409, detail="Это не попытка в режиме обучения")
+    world = get_world(state["case_id"], state["case_version"])
+    try:
+        result = learning_answer(world, payload.step, payload.option)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    log = attempt.setdefault("learning_log", [])
+    result["first_try"] = not any(item["step"] == payload.step for item in log)
+    log.append(result)
+    if result.get("fact"):
+        state["revealed"].setdefault(result["fact"]["id"], len(log))
+    _save(attempt, owner)
+    return {"result": result, "attempt": public_attempt(attempt)}
+
+
+class DefenseAnswer(BaseModel):
+    answer: str = Field(min_length=1, max_length=4000)
+
+
+@router.post("/attempts/{attempt_id}/defense")
+def start_defense(attempt_id: str, x_client_id: Optional[str] = Header(default=None)):
+    """Защита: вопросы по собственному решению со ссылкой на его тезисы, оценка отдельно от решения."""
+    owner = _owner(x_client_id)
+    attempt = _load(attempt_id, owner)
+    if attempt["state"]["status"] != "finished" or not attempt.get("evaluation"):
+        raise HTTPException(status_code=409, detail="Сначала сдай решение и получи оценку")
+    if not attempt.get("defense"):
+        attempt["defense"] = {"questions": defense_questions(attempt["evaluation"]), "answers": [], "result": None}
+        _save(attempt, owner)
+    return public_attempt(attempt)
+
+
+@router.post("/attempts/{attempt_id}/defense/answer")
+def answer_defense(attempt_id: str, payload: DefenseAnswer, x_client_id: Optional[str] = Header(default=None)):
+    owner = _owner(x_client_id)
+    attempt = _load(attempt_id, owner)
+    defense = attempt.get("defense")
+    if not defense:
+        raise HTTPException(status_code=409, detail="Защита не начата")
+    index = len(defense["answers"])
+    if index >= len(defense["questions"]):
+        raise HTTPException(status_code=409, detail="Все вопросы защиты уже отвечены")
+    world = get_world(attempt["state"]["case_id"], attempt["state"]["case_version"])
+    question = defense["questions"][index]
+    result = evaluate_retry(world, attempt["state"], attempt["evaluation"], question["criterion_id"], payload.answer)
+    defense["answers"].append({"question": question["text"], "criterion_id": question["criterion_id"], "answer": payload.answer,
+                               "before": result["before"]["score"], "after": result["after"]["score"], "remaining": result["remaining"]})
+    if len(defense["answers"]) == len(defense["questions"]):
+        scored = [a for a in defense["answers"] if a["after"] is not None]
+        defense["result"] = {"score": round(100 * sum(a["after"] for a in scored) / (4 * len(scored)), 1) if scored else None,
+                             "solution_total": attempt["evaluation"]["total"],
+                             "note": "Решение и защита оцениваются отдельно: итог решения не меняется."}
+    _save(attempt, owner)
+    return public_attempt(attempt)
+
+
+class FinishRequest(BaseModel):
+    reason: Literal["done", "time"] = "done"
+
+
 @router.post("/attempts/{attempt_id}/finish")
-def finish_attempt(attempt_id: str, x_client_id: Optional[str] = Header(default=None)):
+def finish_attempt(attempt_id: str, payload: Optional[FinishRequest] = None, x_client_id: Optional[str] = Header(default=None)):
     owner = _owner(x_client_id)
     attempt = _load(attempt_id, owner)
     state = attempt["state"]
@@ -167,6 +330,9 @@ def finish_attempt(attempt_id: str, x_client_id: Optional[str] = Header(default=
     if state["status"] != "finished":
         state["status"] = "finished"
         state["finished_at"] = int(time.time() * 1000)
+        deadline = state.get("deadline")
+        if (payload and payload.reason == "time") or (deadline and state["finished_at"] > deadline + 5000):
+            state["ended_by"] = "time"
     if not attempt.get("evaluation"):
         try:
             attempt["evaluation"] = evaluate_attempt(world, state)

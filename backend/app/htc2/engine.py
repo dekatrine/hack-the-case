@@ -411,7 +411,10 @@ def process_turn(world: CaseWorld, state: dict, text: str, client_turn_id: str =
 
     # 6. События по ходу (I03): обозначаем момент появления новой информации
     for event in world.events:
-        if event.id not in state["events"] and turn_no >= event.after_turn:
+        if state["mode"] in ("quick", "learning"):
+            break
+        shift = 2 if state.get("grade") == "senior" else 0
+        if event.id not in state["events"] and turn_no >= max(2, event.after_turn - shift):
             state["events"].append(event.id)
             state.setdefault("event_turns", {})[event.id] = turn_no
             items.append({"kind": "event", "text": event.text, "event_id": event.id})
@@ -441,6 +444,9 @@ def process_turn(world: CaseWorld, state: dict, text: str, client_turn_id: str =
             candidates.append({"id": "next_check", "text": "Что проверишь следующим и какой результат изменит твой вывод?", "skill": "K4"})
             candidates.append({"id": "choice", "text": lex(world, "Что будешь делать первым и почему именно это, а не другие варианты?"), "skill": "K7"})
     followup = next((c for c in candidates if c["id"] not in state["asked"]), None)
+    if state["mode"] in ("quick", "full", "takehome", "learning"):
+        # Без интервьюера: только факты, расчёты и события. В быстрой практике — один вопрос и один ответ
+        followup = None
     if followup:
         state["asked"].append(followup["id"])
 

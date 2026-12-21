@@ -477,7 +477,7 @@ def plural(n: int, one: str, few: str, many: str) -> str:
 
 def main_error(criteria: list[dict]) -> Optional[dict]:
     """E04: одна главная ошибка по весу и последствиям. Для сильного ответа не придумываем."""
-    candidates = [c for c in criteria if c["status"] == "observed" and c["score"] is not None and c["score"] <= 2]
+    candidates = [c for c in criteria if c["status"] == "observed" and c["score"] is not None and c["score"] <= 2 and c["weight"] > 0]
     if not candidates:
         return None
     worst = max(candidates, key=lambda c: (c["weight"] * (4 - c["score"]), -c["score"]))
@@ -490,10 +490,18 @@ def main_error(criteria: list[dict]) -> Optional[dict]:
 def evaluate_attempt(world: CaseWorld, state: dict, model: Optional[Callable] = None) -> dict:
     started = time.time()
     criteria = []
-    for criterion in world.rubric.criteria:
-        scorer = SCORERS.get(criterion.id) or SCORERS.get(criterion.id.split(".")[0], generic_scorer(criterion.id))
-        result = scorer(world, state, criterion.weight)
-        result["criterion_id"] = criterion.id
+    # Рубрика попытки заморожена при старте (грейд, режим); старые попытки — рубрика кейса
+    rubric = state.get("rubric") or [{"id": c.id, "weight": c.weight, "required": True} for c in world.rubric.criteria]
+    for criterion in rubric:
+        cid = criterion["id"]
+        if not criterion.get("required", True):
+            result = _result(cid, 0.0, None, [], status="not_required")
+            result["note"] = "В быстрой практике проверяется один навык" if state.get("mode") == "quick" else "На этом грейде не требуется"
+            criteria.append(result)
+            continue
+        scorer = SCORERS.get(cid) or SCORERS.get(cid.split(".")[0], generic_scorer(cid))
+        result = scorer(world, state, criterion["weight"])
+        result["criterion_id"] = cid
         # Цитаты только проверенные (E02.5)
         result["evidence_quotes"] = [q for q in result["evidence_quotes"] if valid_quote(state, q)]
         criteria.append(result)
@@ -505,7 +513,11 @@ def evaluate_attempt(world: CaseWorld, state: dict, model: Optional[Callable] = 
             criteria, source = merge_model(criteria, model(world, state, criteria), state), "model+local"
         except Exception as error:  # модель недоступна: локальная оценка остаётся, причина видна
             model_error = type(error).__name__
-    summary = aggregate(criteria)
+    threshold = 85.0 if state.get("settings", {}).get("strictness") == "strict" else PRELIMINARY_COVERAGE
+    summary = aggregate(criteria, threshold)
+    if state.get("ended_by") == "time":
+        summary["preliminary"] = True
+        summary["label"] = "Время вышло: оценены только проявленные навыки"
     hints = state.get("hints", 0)
     strengths = [c for c in criteria if c["status"] == "observed" and (c["score"] or 0) >= 3 and c["evidence_quotes"]][:3]
     links = {}
