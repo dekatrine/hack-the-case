@@ -16,6 +16,9 @@ class GenerateCaseRequest(BaseModel):
     variantId: Optional[str] = Field(default=None, max_length=40)
     focusSkill: Optional[str] = Field(default=None, max_length=40)
     previousVariant: Optional[str] = Field(default=None, max_length=40)
+    readyCase: bool = Field(default=False, description="Serve a hand-checked case of this direction and level instead of generating.")
+    requestId: Optional[str] = Field(default=None, pattern=r"^[A-Za-z0-9-]{8,64}$",
+                                     description="Client id of this attempt; a repeated request returns the same case.")
     seenVariants: list[Annotated[str, Field(max_length=40)]] = Field(default_factory=list, max_length=32)
     seenFingerprints: list[Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]] = Field(default_factory=list)
     recentCases: list[Annotated[str, Field(max_length=2000)]] = Field(

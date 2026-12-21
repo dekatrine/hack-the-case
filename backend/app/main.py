@@ -4,10 +4,13 @@ import logging
 import os
 import random
 import re
+import threading
+import time
+from collections import OrderedDict
 from pathlib import Path
 from typing import Optional, Union
 
-from fastapi import Body, FastAPI, Header, HTTPException
+from fastapi import Body, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 
@@ -17,7 +20,7 @@ from .ratelimit import build_rate_limit_middleware
 from .data import CASE_STEPS, COURSE_MODULES, DIFFICULTY_LEVELS, INDUSTRIES, SOURCE_NOTES
 from .diagnostic_routes import diagnostic_route
 from .story_routes import build_story
-from .variant_cases import CHECKPOINT, PRACTICE_SKILLS, VARIANTS, generate_variant, variant_intro, variant_route, variant_text
+from .variant_cases import GenerationFailure, ready_variant, CHECKPOINT, PRACTICE_SKILLS, VARIANTS, generate_variant, variant_intro, variant_route, variant_text
 from .llm import call_yandex_gpt, stream_yandex_gpt
 from .live_interviewer import LiveReplyRequest, LiveReplyResponse, interviewer_reply
 from .prompts import (
@@ -482,7 +485,7 @@ def _case_response(payload: GenerateCaseRequest, track_name: str, case_text: str
 
 def _validate_variant(payload):
     options = VARIANTS.get(payload.interviewType, [])
-    if not payload.mvp or not options or payload.variantId not in {"surprise", *(option[0] for option in options)}:
+    if not payload.mvp or not options or (payload.variantId or "surprise") not in {"surprise", *(option[0] for option in options)}:
         raise HTTPException(status_code=422, detail="Выбранный сценарий недоступен для этого направления.")
     if payload.focusSkill and payload.focusSkill not in PRACTICE_SKILLS:
         raise HTTPException(status_code=422, detail="Неизвестный навык для тренировки.")
@@ -520,15 +523,68 @@ def request_evidence(payload: EvidenceRequest) -> EvidenceResponse:
     return EvidenceResponse(source=allowed.get(result))
 
 
+_GENERATED: "OrderedDict[tuple[str, str], GenerateCaseResponse]" = OrderedDict()
+_GENERATING: dict[tuple[str, str], threading.Event] = {}
+_GENERATED_LOCK = threading.Lock()
+_GENERATED_TTL, _GENERATED_MAX = 600, 500
+
+
+def _generation_failure(payload, failure: GenerationFailure) -> HTTPException:
+    """Structured error: what failed, whether retrying may help, whether a ready case exists."""
+    fallback = payload.mvp and not payload.readyCase and ready_variant(payload, set(payload.seenFingerprints)) is not None
+    return HTTPException(
+        status_code=503 if failure.code in ("model_unavailable", "model_config") else 502,
+        detail={"code": failure.code, "message": str(failure), "retryable": failure.retryable, "fallback": fallback},
+    )
+
+
 @app.post("/api/cases/generate", response_model=GenerateCaseResponse)
-def generate_case(payload: GenerateCaseRequest) -> GenerateCaseResponse:
+def generate_case(payload: GenerateCaseRequest, request: Request = None) -> GenerateCaseResponse:
+    client = request.headers.get("X-Client-Id", "")[:64] if request is not None else ""
+    key = (client, payload.requestId) if payload.requestId else None
+    if key:
+        # A double click or a resent request must not create a second case or a second model call.
+        with _GENERATED_LOCK:
+            now = time.time()
+            for old in [k for k, v in _GENERATED.items() if now - v[0] > _GENERATED_TTL]:
+                _GENERATED.pop(old, None)
+            if key in _GENERATED:
+                return _GENERATED[key][1]
+            running = _GENERATING.get(key)
+            if not running:
+                _GENERATING[key] = threading.Event()
+        if running:
+            running.wait(timeout=150)
+            with _GENERATED_LOCK:
+                if key in _GENERATED:
+                    return _GENERATED[key][1]
+            raise HTTPException(status_code=409, detail="Этот запрос уже обрабатывается. Подожди результата.")
+    try:
+        result = _generate_case(payload)
+        if key:
+            with _GENERATED_LOCK:
+                _GENERATED[key] = (time.time(), result)
+                while len(_GENERATED) > _GENERATED_MAX:
+                    _GENERATED.popitem(last=False)
+        return result
+    finally:
+        if key:
+            with _GENERATED_LOCK:
+                event = _GENERATING.pop(key, None)
+            if event:
+                event.set()
+
+
+def _generate_case(payload: GenerateCaseRequest) -> GenerateCaseResponse:
     track_name, prompt = _case_prompt(payload)
     try:
-        if payload.variantId:
+        if payload.variantId or payload.readyCase:
             _validate_variant(payload)
             return _selected_variant(payload)
         case_text = _generate_distinct_case(prompt, payload.recentCases, payload.interviewType)
         return _case_response(payload, track_name, case_text)
+    except GenerationFailure as exc:
+        raise _generation_failure(payload, exc) from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 

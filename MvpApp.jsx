@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { generationError } from './cases/generationError.js';
 import { ArrowUpRight, ArrowRight, Calculator, ChartNoAxesColumnIncreasing, ChevronDown, Check, Clock3, Compass, FlaskConical, Lightbulb, Sparkles, UsersRound } from 'lucide-react';
 import { api } from './api/client.js';
 import { LOCAL_CASE_CONFIG } from './api/localCaseConfig.js';
@@ -110,6 +111,18 @@ function generationHistory(cases, params) {
   }
   return [...distinct.values()];
 }
+function GenerationError({ error, onRetry, onReady }) {
+  const ref = useRef(null);
+  useEffect(() => { ref.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }); }, [error]);
+  return <div ref={ref} role="alert" className="mvp-gen-error">
+    <p>{/[.!?…]$/.test(error.message.trim()) ? error.message.trim() : `${error.message.trim()}.`} Настройки сохранены.</p>
+    <div className="mvp-gen-error-actions">
+      {error.retryable && <button type="button" onClick={onRetry}>Попробовать ещё раз</button>}
+      {error.fallback && <button type="button" className="mvp-gen-ready" onClick={onReady}>Взять готовый кейс этого направления и уровня</button>}
+    </div>
+  </div>;
+}
+
 function ReviewScore({ score }) {
   if (!score) return null;
   return <section className="mvp-review-score" aria-label="Итоговая оценка">
@@ -252,6 +265,7 @@ export default function MvpApp({ initialScreen = 'home' }) {
   const [config, setConfig] = useState(null);
   const [configError, setConfigError] = useState('');
   const [error, setError] = useState('');
+  const [genError, setGenError] = useState(null);
   const [saveError, setSaveError] = useState('');
   const [serverSlow, setServerSlow] = useState(false);
   useEffect(() => {
@@ -327,7 +341,7 @@ export default function MvpApp({ initialScreen = 'home' }) {
       : { skeleton: SKELETON_BY_DIRECTION[item?.params?.interviewType] || 'discovery' });
     go('interviews');
   };
-  const go = (next) => { setError(''); setReviewError(''); if (next === 'generate') setVariantId('surprise'); setScreen(next); };
+  const go = (next) => { setError(''); setReviewError(''); setGenError(null); if (next === 'generate') setVariantId('surprise'); setScreen(next); };
   const update = (id, fn) => setCases(prev => prev.map(c => c.id === id ? { ...fn(c), updatedAt: new Date().toISOString() } : c));
   const open = (c, next) => { setSelected(c.id); setAttemptIndex(null); go(next); };
   const archive = (item, shouldArchive) => update(item.id, c => ({ ...c, archivedAt: shouldArchive ? new Date().toISOString() : null, updatedAt: new Date().toISOString() }));
@@ -391,9 +405,9 @@ export default function MvpApp({ initialScreen = 'home' }) {
       lock.current = false; setBusy('');
     }
   };
-  const startCase = async (caseParams, scenario, caseMode, practiceSource) => {
+  const startCase = async (caseParams, scenario, caseMode, practiceSource, ready = false) => {
     if (lock.current) return;
-    lock.current = true; setBusy('generate'); setError('');
+    lock.current = true; setBusy(ready ? 'ready' : 'generate'); setError(''); setGenError(null);
     try {
       const history = [...cases, ...loadCases()];
       const result = await api.generate({
@@ -401,6 +415,7 @@ export default function MvpApp({ initialScreen = 'home' }) {
         ...(practiceSource ? { focusSkill: practiceSource.skillId, previousVariant: caseParams.variantId } : {}),
         seenVariants: [...new Set(history.filter(item => item.params?.interviewType === caseParams.interviewType).map(item => item.params.variantId).filter(Boolean))],
         seenFingerprints: [...new Set(history.flatMap(item => item.fingerprints || []))],
+        requestId: crypto.randomUUID(), ...(ready ? { readyCase: true } : {}),
       });
       if (!result.caseText?.trim()) throw new Error('ИИ вернул пустой кейс. Попробуй ещё раз.');
       const received = new Set(result.fingerprints || []);
@@ -416,13 +431,17 @@ export default function MvpApp({ initialScreen = 'home' }) {
       }
       const item = { id: crypto.randomUUID(), title: titleOf(result.caseText), caseText: result.caseText, caseIntro: result.caseIntro, caseRoute: result.caseRoute || [], fingerprints: result.fingerprints || [], params: { ...caseParams, variantId: result.variantId || undefined }, mode: caseMode, focusSkill: result.focusSkill, practiceSource, answers: {}, attempts: [], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
       setCases(prev => [item, ...prev]); open(item, 'solve');
-    } catch (e) { setError(e.message || 'Не удалось сгенерировать кейс. Попробуй ещё раз.'); }
+    } catch (e) {
+      if (practiceSource) setError(e.message || 'Не удалось подготовить тренировку. Попробуй ещё раз.');
+      else setGenError(generationError(e, ready));
+    }
     finally { lock.current = false; setBusy(''); }
   };
   const generate = event => {
     event.preventDefault();
     startCase(params, variantId, mode);
   };
+  const takeReadyCase = () => startCase(params, 'surprise', mode, undefined, true);
   const practiceAgain = () => startCase(active.params, 'surprise', active.mode || 'practice', {
     skillId: practiceSkill, title: caseTitle(active),
     feedback: practice?.skillId === practiceSkill ? practice : undefined,
@@ -559,7 +578,8 @@ export default function MvpApp({ initialScreen = 'home' }) {
             <p className="mvp-muted">{mode === 'self_check' ? 'Решаешь самостоятельно. Разбор откроется в конце.' : 'Подсказки и материалы доступны по ходу кейса.'}</p>
           </fieldset>
           <div className="mvp-form-footer"><span><Clock3 size={14}/>15–20 минут на решение</span><Button variant="accent" type="submit" icon={<ArrowRight size={17}/>} disabled={!!busy}>{busy ? 'Генерируем кейс…' : 'Сгенерировать кейс'}</Button></div>
-          {busy && <p role="status">ИИ готовит условие и данные. Это может занять около минуты.</p>}
+          {busy && <p role="status" className="mvp-gen-status">{busy === 'ready' ? 'Открываем готовый кейс…' : 'ИИ готовит условие и данные. Это может занять около минуты.'}</p>}
+          {genError && !busy && <GenerationError error={genError} onRetry={() => startCase(params, variantId, mode)} onReady={takeReadyCase}/>}
         </form><aside className="mvp-setup-aside"><span className="mvp-kicker">Твоя тренировка</span><h2>{selectedType.label}</h2><p>{selectedType.description}. Условие, вопросы и разбор адаптируются под выбранный тип.</p><div className="mvp-setup-spec"><span>Направление<b>Продуктовое</b></span><span>Уровень<b>{params.difficulty}</b></span><span>Формат<b>Письменный кейс</b></span></div><div className="mvp-aside-bottom"><Sparkles size={20}/><b>Обратная связь по делу</b><p>Что получилось, где не хватает аргументов и что улучшить в следующей попытке.</p></div></aside></div>}
       </>}
       {screen === 'solve' && active && diagnostic && <>

@@ -2,6 +2,7 @@ import hashlib
 import json
 import logging
 import re
+import time
 from random import sample
 from pathlib import Path
 from random import choice
@@ -14,8 +15,57 @@ from .story_routes import assemble_story, decision, question
 
 VARIANTS = json.loads(Path(__file__).with_name("case_variants.json").read_text(encoding="utf-8"))
 PRACTICE_SKILLS = json.loads(Path(__file__).with_name("practice_skills.json").read_text(encoding="utf-8"))
+READY = json.loads(Path(__file__).with_name("ready_cases.json").read_text(encoding="utf-8"))
 CHECKPOINT = "skill_checkpoint"
 logger = logging.getLogger(__name__)
+# A transient model error (timeout, 429, 5xx, dropped connection) is worth one more
+# attempt; a wrong key or folder is not. Both are written by app.llm without secrets.
+TRANSIENT = re.compile(r"таймаут|HTTP (?:429|5\d\d)|timed out|connection|max retries|reset", re.IGNORECASE)
+GENERATION_BUDGET_SECONDS = 75
+
+
+class GenerationFailure(RuntimeError):
+    """A generation error the client can act on: what failed and whether a retry may help."""
+
+    MESSAGES = {
+        "model_unavailable": "Модель сейчас не отвечает. Можно повторить через минуту или взять готовый кейс.",
+        "model_config": "Генерация недоступна на сервере. Возьми готовый кейс этого направления.",
+        "format": "Модель несколько раз вернула кейс с ошибками в структуре. Можно повторить или взять готовый кейс.",
+        "exhausted": "Готовые кейсы этого направления и уровня уже пройдены. Попробуй другой уровень или сгенерируй новый кейс.",
+    }
+
+    def __init__(self, code):
+        super().__init__(self.MESSAGES[code])
+        self.code = code
+        self.retryable = code in ("model_unavailable", "format")
+
+
+def model_error_kind(error):
+    return "model_unavailable" if TRANSIENT.search(str(error)) else "model_config"
+
+
+def rejection_reason(error):
+    """A short, secret-free reason for the log: which fields failed, never the model text."""
+    if isinstance(error, ValidationError):
+        return "fields: " + ", ".join(sorted({".".join(map(str, item["loc"])) + f" ({item['type']})" for item in error.errors()}))[:300]
+    return str(error.args[0] if error.args else error)[:200]
+
+
+def ready_variant(payload, seen):
+    """A hand-checked case of the same direction and level, used when generation fails."""
+    level = READY["levels"].get(payload.difficulty) or READY["levels"]["Начальный"]
+    for case in READY["cases"].get(payload.interviewType, []):
+        identity = fingerprint("ready", f"{case['id']}:{payload.difficulty}")
+        story = VariantStory.model_validate({
+            **{key: value for key, value in case.items() if key != "id"},
+            "twist": case["twist"] + level["twist"],
+            "finalQuestion": case["finalQuestion"] + level["final"],
+        })
+        fingerprints = story_fingerprints(story)
+        if identity in seen or not seen.isdisjoint(fingerprints) or repeats_recent_story(story, payload.recentCases):
+            continue
+        return "ready", story, [*fingerprints, identity]
+    return None
 
 
 class EvidenceChoice(BaseModel):
@@ -42,28 +92,54 @@ class VariantStory(BaseModel):
     @classmethod
     def from_lines(cls, raw):
         fields = {}
+        key = None
         for line in raw.splitlines():
-            clean = re.sub(r"^\s*\d+[.)]\s*", "", line).lstrip("#*- ")
-            key, separator, value = clean.partition(":")
-            if separator and value.strip():
-                fields[key.strip("* ").upper()] = value.strip().strip("*").strip()
+            clean = re.sub(r"^\s*\d+[.)]\s*", "", line).lstrip("#*- ").strip()
+            label = LABEL.match(clean)
+            if label:
+                key = LABEL_ALIASES.get(re.sub(r"[\s*_]", "", label.group(1).upper()), re.sub(r"[\s*]", "", label.group(1).upper()))
+                fields[key] = label.group(2).strip().strip("*").strip()
+            elif key and clean and fields.get(key) is not None:
+                # The model often wraps a paragraph onto the next line.
+                fields[key] = f"{fields[key]} {clean.strip('*').strip()}".strip()
+        get = lambda name: fit(fields.get(name, ""), name)
         return cls.model_validate({
-            "title": fields.get("TITLE", ""),
-            "intro": fields.get("INTRO", ""),
-            "product": fields.get("PRODUCT", ""),
-            "audience": fields.get("AUDIENCE", ""),
-            "difference": fields.get("DIFFERENCE", ""),
-            "change": fields.get("CHANGE", ""),
-            "openingQuestion": fields.get("OPEN", ""),
-            "openingFormat": fields.get("OPEN_FORMAT", ""),
+            "title": get("TITLE"),
+            "intro": get("INTRO"),
+            "product": get("PRODUCT"),
+            "audience": get("AUDIENCE"),
+            "difference": get("DIFFERENCE"),
+            "change": get("CHANGE"),
+            "openingQuestion": get("OPEN"),
+            "openingFormat": get("OPEN_FORMAT"),
             "choices": [
-                {"option": fields.get(f"OPTION{i}", ""), "evidence": fields.get(f"DATA{i}", ""),
-                 "question": fields.get(f"QUESTION{i}", "")}
+                {"option": get(f"OPTION{i}"), "evidence": get(f"DATA{i}"), "question": get(f"QUESTION{i}")}
                 for i in (1, 2)
             ],
-            "twist": fields.get("TWIST", ""),
-            "finalQuestion": fields.get("FINAL", ""),
+            "twist": get("TWIST"),
+            "finalQuestion": get("FINAL"),
         })
+
+
+LABEL = re.compile(
+    r"^\**\s*(TITLE|INTRO|PRODUCT|AUDIENCE|DIFFERENCE|CHANGE|OPEN[ _]?FORMAT|OPEN|OPTION\s*[12]|DATA\s*[12]|"
+    r"QUESTION\s*[12]|TWIST|FINAL|ЗАГОЛОВОК|ВВОДНАЯ|ВСТУПЛЕНИЕ)\s*\**\s*:\s*\**(.*)$",
+    re.IGNORECASE,
+)
+LABEL_ALIASES = {"ЗАГОЛОВОК": "TITLE", "ВВОДНАЯ": "INTRO", "ВСТУПЛЕНИЕ": "INTRO", "OPENFORMAT": "OPEN_FORMAT"}
+LIMITS = {"TITLE": 100, "INTRO": 1000, "PRODUCT": 180, "AUDIENCE": 210, "DIFFERENCE": 250, "CHANGE": 240,
+          "OPEN": 200, "OPEN_FORMAT": 220, "OPTION1": 100, "OPTION2": 100, "DATA1": 650, "DATA2": 650,
+          "QUESTION1": 200, "QUESTION2": 200, "TWIST": 500, "FINAL": 220}
+
+
+def fit(value, name):
+    """Shorten an over-long field at a sentence end instead of rejecting the whole case."""
+    limit = LIMITS.get(name)
+    if not limit or len(value) <= limit:
+        return value
+    cut = value[:limit]
+    end = max(cut.rfind(". "), cut.rfind("? "), cut.rfind("! "))
+    return cut[:end + 1] if end >= limit // 2 else cut.rsplit(" ", 1)[0]
 
 
 GENERATION_SYSTEM = """Ты создаёшь реалистичные вымышленные продуктовые кейсы на русском.
@@ -95,8 +171,14 @@ INTRO начинается с роли кандидата на «ты» (нап�
 
 
 def parse_story(raw):
-    match = re.search(r"\{.*\}", raw, re.DOTALL)
-    story = VariantStory.model_validate_json(match.group()) if match else VariantStory.from_lines(raw)
+    text = re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", raw.strip())
+    story = None
+    if text.startswith("{"):
+        try:
+            story = VariantStory.model_validate_json(text)
+        except ValidationError:
+            story = None
+    story = story or VariantStory.from_lines(text)
     numbers = numbers_in(story)
     options = {normalized(choice.option) for choice in story.choices}
     questions = {normalized(choice.question) for choice in story.choices}
@@ -239,6 +321,12 @@ def onboarding_fallback(payload, seen, profiles):
 
 
 def generate_variant(payload, call_model):
+    if getattr(payload, "readyCase", False):
+        ready = ready_variant(payload, set(payload.seenFingerprints))
+        if not ready:
+            raise GenerationFailure("exhausted")
+        logger.info("Ready case served: direction=%s level=%s", payload.interviewType, payload.difficulty)
+        return ready
     variants = VARIANTS.get(payload.interviewType, [])
     by_id = {entry[0]: entry for entry in variants}
     if payload.variantId == "surprise":
@@ -335,7 +423,11 @@ def generate_variant(payload, call_model):
         elif variant_id == "onboarding" and re.search(r"edtech|образован", industry):
             fallback_profiles = EDTECH_PROFILES
     best = None  # a well-formed story that only repeated an earlier one; better than an error
-    for angle, (world, premise, marker) in zip(angles, candidates):
+    started, transient_failures, last_failure = time.monotonic(), 0, "format"
+    for attempt, (angle, (world, premise, marker)) in enumerate(zip(angles, candidates), start=1):
+        if attempt > 1 and time.monotonic() - started > GENERATION_BUDGET_SECONDS:
+            logger.warning("Variant generation stopped: time budget spent after %d attempts", attempt - 1)
+            break
         scenario = ""
         if detailed:
             scenario = (
@@ -349,11 +441,20 @@ def generate_variant(payload, call_model):
                 f"{prompt}\nОбязательный ракурс для этой попытки: {angle}. "
                 "Отрази его в срезах данных и в решении, которое нужно принять." + scenario,
                 temperature=0.85, max_tokens=2400 if detailed else 1900,
-                **({"max_retries": 1, "timeout": 21} if detailed else {}),
+                **({"max_retries": 1, "timeout": 21} if detailed else {"max_retries": 2, "timeout": 35}),
             )
-        except RuntimeError:
+        except RuntimeError as error:
+            kind = model_error_kind(error)
+            logger.warning("Variant generation attempt %d/%d: model call failed (%s) direction=%s",
+                           attempt, len(angles), kind, payload.interviewType)
             if not detailed:
-                raise
+                if kind == "model_config":
+                    raise GenerationFailure(kind) from error
+                transient_failures += 1
+                last_failure = kind
+                if transient_failures > 1:
+                    raise GenerationFailure(kind) from error
+                continue
             logger.info("Detailed interview generation request failed")
             if fallback_profiles and (fallback := onboarding_fallback(payload, seen, fallback_profiles)):
                 return fallback
@@ -365,6 +466,9 @@ def generate_variant(payload, call_model):
             if (needs_baseline or detailed) and len(set(re.findall(r"\d+(?:[,.]\d+)?", story.intro))) < 2:
                 raise ValueError("В условии нужны исходные числа для сравнения")
         except (ValueError, ValidationError) as error:
+            last_failure = "format"
+            logger.warning("Variant generation attempt %d/%d rejected: %s; direction=%s level=%s answer_chars=%d",
+                           attempt, len(angles), rejection_reason(error), payload.interviewType, payload.difficulty, len(raw))
             if detailed:
                 logger.info("Detailed interview rejected by format validation: %s", type(error).__name__)
                 if fallback_profiles and (fallback := onboarding_fallback(payload, seen, fallback_profiles)):
@@ -393,7 +497,7 @@ def generate_variant(payload, call_model):
     if best:
         logger.info("Generation returned a repeated but well-formed variant after %d attempts", len(angles))
         return best
-    raise RuntimeError("Не удалось создать новый вариант. Попробуй сгенерировать ещё раз.")
+    raise GenerationFailure(last_failure)
 
 
 def variant_route(story, focus_skill=None):
