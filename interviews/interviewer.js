@@ -1,3 +1,4 @@
+import { extract, remainingGap } from './meaning.js';
 // Живое поведение интервьюера поверх сценария: отвечает на вопросы кандидата фактами кейса,
 // коротко реагирует на ответ, переспрашивает без подсказки и честно говорит, каких данных нет.
 
@@ -12,7 +13,8 @@ const topics = [
   ['segments', /сегмент|групп[а-яё]* (клиент|пользовател|покупател)|какие (у нас )?клиенты|кто (наши )?клиенты/i],
   ['competitors', /конкурент/i],
   ['team', /сколько (людей|разработчик|человек)|размер команды|ресурс[а-яё]* команд/i],
-  ['scope', /срок|горизонт|период|бюджет|сколько денег|сколько можно потратить|операционн|чист[а-яё]* прибыл|ebitda|какую прибыль|регион|стран|когда (началось|начал|упал)|с какого (момента|шага|дня)|(^|[^а-яё])дат[аыу]|что считаем|кого (учитыва|считаем)|успешн[а-яё]* действи/i],
+  ['server', /сервер|журнал|бэкенд|backend|платеж|платёж|реальн[а-яё]* заказ/i],
+  ['scope', /как счита|определени|что так[оа][яе] (визит|заказ|конверс)|знаменател|числител|сравним|сопоставим|полн[а-яё]* недел|срок|горизонт|период|бюджет|сколько денег|сколько можно потратить|операционн|чист[а-яё]* прибыл|ebitda|какую прибыль|регион|стран|когда (началось|начал|упал)|с какого (момента|шага|дня)|(^|[^а-яё])дат[аыу]|что считаем|кого (учитыва|считаем)|успешн[а-яё]* действи/i],
   ['goal', /цел(ь|и)([^а-яё]|$)|какого результата|какой результат|на сколько (вырасти|хотим|нужно)|насколько (вырасти|хотим|нужно)|\bkpi\b|метрик[а-яё]* успеха|главн[а-яё]* метрик|что считается/i],
   ['test', /сколько (шёл|шел|длил)|длительн|как дели|сплит|размер групп|кого включили|кто (попал|участвовал)/i],
 ];
@@ -26,9 +28,12 @@ function factAnswer(run, topic) {
     case 'customers':
     case 'frequency': return facts.customers && `Активных клиентов около ${facts.customers}, в среднем ${facts.frequency} покупок в год на клиента.`;
     case 'margin': return facts.margin ? `По отчёту маржа ${facts.margin}. Разбивку по группам можно запросить отдельно.` : null;
-    case 'segments': return `Клиентов делим на группы: ${seed.groups.map(group => group.toLowerCase()).join(', ')}. Цифры по ним можно запросить.`;
+    case 'segments': return /\s[A-ZА-Я]$/u.test(seed.groups[0])
+      ? `Визиты разделены на группы эксперимента ${seed.groups.map(group => group.split(' ').at(-1)).join(', ')}. Таблицу по ним можно запросить.`
+      : `Клиентов делим на группы: ${seed.groups.map(group => group.toLowerCase()).join(', ')}. Цифры по ним можно запросить.`;
     case 'competitors': return seed.replies.competitors && skeleton.id === 'discovery' ? seed.replies.competitors : 'Есть два-три крупных конкурента. Подробного сравнения у команды нет.';
     case 'team': return 'Ограничения по команде обсудим чуть позже.';
+    case 'server': return seed.clues?.some(clue => clue.id === 'independent') ? 'Журнал платежей есть. Его можно запросить как независимую проверку, когда дойдём до данных.' : null;
     case 'scope':
     case 'goal': return seed.replies[scopeReply[skeleton.id]] || null;
     case 'test': return skeleton.id === 'experiments' ? seed.replies.test : null;
@@ -87,9 +92,9 @@ const good = {
   structure: ['Структура понятна.', 'Хорошо разложено.'],
   data: ['Да, цифры это подтверждают.', 'Хорошо, опираешься на данные.'],
   hypotheses: ['Принято, условие понятное.', 'Хорошо, это проверяемо.'],
-  choice: ['Выбор понятен.', 'Аргумент принят.'],
+  choice: ['Выбор понятен.', 'Понятно, чем этот вариант лучше.'],
   metrics: ['Понятный порог.', 'Хорошо, это можно измерить.'],
-  risks: ['Риск названный, понятно.', 'Хорошо, план на этот случай есть.'],
+  risks: ['Риск назван, понятно.', 'Хорошо, план на этот случай есть.'],
   communication: ['Чётко.', 'Понятно.'],
 };
 
@@ -111,10 +116,14 @@ export function reaction(run, move, assessment, text, choice, label) {
   const parts = [];
   const hypothesis = hypothesisIn(text);
   const gap = `${gaps[move.dimension] || gaps.structure}.`;
-  if (choice && label) parts.push(assessment.grade >= 3 ? `${label} — принято.` : `${label} — принято, но ${gap}`);
+  // Называем конкретный оставшийся пробел или признаём сделанное, а не повторяем общий совет
+  const remaining = remainingGap(move.dimension, extract(text), run.history);
+  if (choice && label) parts.push(assessment.grade >= 3 || remaining.done ? `${label} — принято.` : `${label} — принято. ${remaining.gap || gap}`);
   if (hypothesis) parts.push(`Версию «${hypothesis}» запомню, проверим на данных.`);
   else if (!parts.length && !move.scoping && !move.reply) {
-    parts.push(assessment.grade >= 3 ? pick(good[move.dimension] || good.structure, `${run.id}:${move.id}`) : `Ок, но ${gap}`);
+    if (remaining.done) parts.push(remaining.done);
+    else if (remaining.gap) parts.push(remaining.gap);
+    else parts.push(assessment.grade >= 3 ? pick(good[move.dimension] || good.structure, `${run.id}:${move.id}`) : `Ок, но ${gap}`);
   }
   return parts.join(' ');
 }
@@ -129,7 +138,7 @@ const slices = [
   [/возврат/i, 'по возвратам'],
   [/времен[а-яё]* суток|по часам|дн[а-яё]* недел/i, 'по времени'],
   [/когорт|удержан|отток|остаётся|остается/i, 'по удержанию'],
-  [/привлеч|\bcac\b/i, 'по стоимости привлечения'],
+  [/стоимост[а-яё]* привлеч|\bcac\b|окупаемост/i, 'по стоимости привлечения'],
 ];
 
 const clueText = clue => [clue.title, ...(clue.headers || []), ...(clue.rows || []).map(row => row[0]), clue.pattern].join(' ');
@@ -140,7 +149,8 @@ export function describeRequest(run, move, text, matches) {
   const missing = slices.filter(([pattern]) => pattern.test(text) && !available.some(clue => pattern.test(clueText(clue)))).map(([, label]) => label);
   const unique = [...new Set(missing)];
   const titles = available.map(clue => clue.title);
-  const none = unique.length ? `Разреза ${unique.join(', ')} у команды нет.` : '';
+  const anonymous = /\s[A-ZА-Я]$/u.test(run.seed.groups[0]) && unique.includes('по устройствам');
+  const none = unique.length ? `Разреза ${unique.join(', ')} у команды нет.${anonymous ? ` Группы ${run.seed.groups.map(group => group.split(' ').at(-1)).join(', ')} — группы эксперимента, а не платформы.` : ''}` : '';
   if (matches.length) {
     return { note: [none, `${none ? 'Есть' : 'Открываю'}: ${matches.map(clue => clue.title.toLowerCase()).join(', ')}.`].filter(Boolean).join(' ') };
   }

@@ -4,6 +4,7 @@ import { api } from '../api/client.js';
 import { track } from '../api/analytics.js';
 import { advance, createRun, currentTurn, optionLabel, plan, skeletonLabel, skeletons, targetEntry } from './engine.js';
 import { assessTurn, debrief } from './rubric.js';
+import { causalSummary } from './causality.js';
 import { linksForSkill } from '../learning/skillLinks.js';
 import { scheduleReview, REVIEW_DAYS } from '../home/review.js';
 import { downloadFile, reviewIcs } from '../home/reminder.js';
@@ -94,6 +95,7 @@ function Debrief({ run, onNext, onBack, onReview, reviewing, reviewError, onStud
   }, [run.id]); // eslint-disable-line react-hooks/exhaustive-deps
   let comparison = null;
   try { comparison = compareWithPrevious(run, readRuns()); } catch { comparison = null; }
+  const causal = !run.configured && skeleton.id === 'diagnosis' ? causalSummary(run) : null;
   return <>
     <button className="iv-text-button" onClick={onBack}><ArrowLeft size={18}/> Практика</button>
     <h1>Разбор собеса</h1>
@@ -110,11 +112,17 @@ function Debrief({ run, onNext, onBack, onReview, reviewing, reviewError, onStud
         : <p>Навыки остались на прежнем уровне.</p>}
       {comparison.changes.length > 0 && comparison.unchanged > 0 && <small>Остальные навыки без заметных изменений.</small>}
     </section>}
-    <section className="iv-bubble">
+    {causal ? <section className="iv-bubble iv-causal" aria-label="Что доказано">
+      <h2>Что показали данные</h2>
+      <h3>Доказано</h3><ul>{causal.proven.map(item => <li key={item}>{item}</li>)}</ul>
+      {causal.hypothesis && <><h3>Осталось гипотезой</h3><p>{causal.hypothesis}</p></>}
+      <h3>Какая проверка различит версии</h3><p>{causal.check}</p>
+      <h3>Что было в этой версии кейса</h3><p>{causal.outcome}. В пробном исправлении {causal.fixed}.</p>
+    </section> : <section className="iv-bubble">
       <h2>{['discovery', 'segmentation'].includes(skeleton.id) ? 'Что показали данные' : 'Что произошло'}</h2>
       <p>{/[.!?…]$/.test(seed.truth.trim()) ? seed.truth : `${seed.truth.trim()}.`}</p>
       {seed.example && <p>Точка для сравнения с твоим решением — {seed.example.toLowerCase()}.</p>}
-    </section></>}
+    </section>}</>}
     {run.configured && <section className="iv-bubble">
       <h2>Разбор кейса</h2>
       {Number.isFinite(run.review?.score?.final) && <div className="iv-scores" aria-label="Оценки">
@@ -544,6 +552,7 @@ export default function Interview({ onExit, onMenu = onExit, start: startOptions
         <p className="iv-feedback"><Check size={16}/> Данные по твоему запросу</p><CaseContent text={step.caseEvidence}/></section>)}
       {run.history.at(-1)?.opened.length > 0 && <p className="iv-feedback" role="status"><Check size={16}/> {run.dataNote || 'Улика открыта и добавлена в карту'}</p>}
       {run.history.at(-1)?.assessment?.error && <p className="iv-warning" role="status">{run.history.at(-1).assessment.error}</p>}
+      {run.history.at(-1)?.assessment?.causal && <p className="iv-warning" role="status">{run.history.at(-1).assessment.causal}</p>}
       <div className={move.kind === 'CHALLENGE' ? 'iv-bubble iv-challenge' : 'iv-bubble'}>
         {['ASK', 'DATA', 'DEMAND'].includes(move.kind) && <div className="iv-who"><span aria-hidden="true">{run.seed.profile[0]}</span><small>{run.seed.profile} · интервьюер</small></div>}
         {['CHALLENGE', 'CLARIFY'].includes(move.kind) && <span className="iv-tag">Уточнение интервьюера</span>}
@@ -563,8 +572,11 @@ export default function Interview({ onExit, onMenu = onExit, start: startOptions
         {priorData.map(step => <section className="iv-data" key={step.id}><CaseContent text={step.caseEvidence}/></section>)}
       </details>}
       <Table value={run.seed.scenes[move.scene || move.public]}/>
-      {run.seed.clues.filter(clue => move.evidence?.includes(clue.id) && !run.opened.includes(clue.id)).map(clue =>
-        <p className="iv-locked" key={clue.id}><Lock size={15}/> {clue.title}</p>)}
+      {move.evidence && <div className="iv-locked-list" aria-label="Доступные данные">
+        {run.seed.clues.filter(clue => move.evidence.includes(clue.id) && !run.opened.includes(clue.id)).map(clue =>
+          <button type="button" className="iv-locked" key={clue.id} onClick={() => edit({ draft: clue.title })}><Lock size={15}/> {clue.title}</button>)}
+        {move.evidence.includes('detail') && <p className="iv-locked"><Lock size={15}/> Детализация группы — назови, какой</p>}
+      </div>}
       {run.opened.length > 0 && <details className="iv-opened" open={run.history.at(-1)?.opened.length > 0 || undefined}><summary>Открытые улики ({run.opened.length})</summary>
         {run.seed.clues.filter(clue => run.opened.includes(clue.id)).map(clue => <Table key={clue.id} value={clue}/>)}
       </details>}

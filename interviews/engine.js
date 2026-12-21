@@ -1,7 +1,8 @@
-import { assessTurn, RUBRIC_VERSION } from './rubric.js';
+import { assessTurn, choiceConflict, RUBRIC_VERSION } from './rubric.js';
 import { chooseSeed, matchingClues } from './seeds.js';
 import { nextConfiguredTurn } from './configured.js';
 import { answerQuestions, describeRequest, hypothesisIn, probe, reaction } from './interviewer.js';
+import { covered, extract } from './meaning.js';
 
 export const skeletons = Object.values(import.meta.glob('./skeletons/*.json', { eager: true, import: 'default' }));
 export const plan = skeleton => skeleton.phases.flatMap(phase => phase.turns.map(turn => ({ ...turn, phase: phase.id })));
@@ -53,6 +54,9 @@ export function targetEntry(run, move) {
   return selected || (run.configured || move.kind === 'CHALLENGE' ? run.map.at(-1) : null);
 }
 
+// Какие смысловые единицы из прошлых ответов закрывают ход
+const COVERED_BY = { cause_defense: ['revisions'], monitor: ['thresholds', 'guardrails', 'deadlines'] };
+
 const FILLER = /^(я уже|как я (уже )?(сказал|писал)|я это уже|хочу уточнить|прежде чем|уточню|сначала уточню|если честно|итак|ок\b|окей|смотрите|не понимаю)/i;
 
 // В карту решений идёт суть ответа, а не вводная фраза вроде «Я уже объяснила…».
@@ -89,9 +93,13 @@ export function advance(run, answer, choice, tookMs, now = Date.now()) {
   if (move.evidence && !move.public && !matches.length && !run.hints[move.id]) {
     return { ...run, requestError: request.error, misses: { ...run.misses, [move.id]: request.misses } };
   }
+  // Кнопка и текст говорят о разных группах: уточняем выбор, баллы не трогаем
+  const conflict = move.options === 'segments' ? choiceConflict(choice, answer, run.seed.groups) : null;
+  if (conflict) return { ...run, requestError: conflict };
   const assessment = assessTurn(run, move, text, choice, matches);
   const target = move.target ? targetEntry(run, move) : null;
-  const entry = { id: move.id, phase: move.phase, kind: move.kind, label: move.label, answer: text, choice, choiceLabel: optionLabel(move, choice), assessment, tookMs, opened: newlyOpened.map(clue => clue.id), ...(target ? { targetId: target.id, targetQuote: target.quote } : {}) };
+  const meaning = extract(text);
+  const entry = { id: move.id, phase: move.phase, kind: move.kind, label: move.label, answer: text, choice, choiceLabel: optionLabel(move, choice), assessment, tookMs, meaning, opened: newlyOpened.map(clue => clue.id), ...(target ? { targetId: target.id, targetQuote: target.quote } : {}) };
   const history = [...run.history, entry];
   const clarified = [...run.clarified];
   if (assessment.grade === 3 && queue[0]?.optional && history.length + queue.length > run.skeleton.min) {
@@ -108,6 +116,13 @@ export function advance(run, answer, choice, tookMs, now = Date.now()) {
     if (existing >= 0) queue.splice(existing, 1);
     queue.unshift(followUp);
     clarified.push(move.phase);
+  }
+  // Вопрос, на который кандидат уже ответил раньше, не задаём повторно (3.2, 4)
+  const done = covered(history);
+  // Число ходов не фиксировано: сильный кандидат проходит короче, план компетенций остаётся внутри
+  while (queue[0] && COVERED_BY[queue[0].id] && COVERED_BY[queue[0].id].every(key => done[key].length)
+      && history.length + queue.length > run.skeleton.min - 3) {
+    queue.shift();
   }
   // Слабый ответ не попадает в карту: интервьюер сначала задаёт уточнение.
   const deferred = queue[0]?.id === `${move.id}_clarify`;

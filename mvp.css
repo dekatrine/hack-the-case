@@ -385,3 +385,12 @@ html:has(.mvp-condition-sheet[open]) { overflow:hidden; }
 .mvp-section-title { margin: 26px 0 10px; font-size: 15px; color: var(--text-secondary); font-weight: 600; letter-spacing: .02em; }
 .mvp-ready-list { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
 .mvp-resume { border-color: var(--accent); }
+
+/* Generation status and errors stay next to the submit button, above the phone bottom bar. */
+.mvp-gen-status { margin:0; font-size:13px; color:var(--text-secondary); }
+.mvp-gen-error { display:grid; gap:10px; padding:14px 16px; border:1px solid var(--semantic-warning); border-radius:var(--r-clean-sm); background:var(--surface-sunk); scroll-margin-bottom:160px; }
+.mvp-gen-error p { margin:0; font-size:14px; line-height:1.45; }
+.mvp-gen-error-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.mvp-gen-error-actions button { min-height:44px; padding:10px 14px; border:1px solid var(--border-hairline); border-radius:var(--r-clean-sm); background:transparent; color:inherit; font:inherit; font-size:13px; cursor:pointer; }
+.mvp-gen-error-actions .mvp-gen-ready { border-color:var(--accent-primary); }
+@media (max-width: 640px) { .mvp-gen-error-actions button { width:100%; } }

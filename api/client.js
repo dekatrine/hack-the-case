@@ -108,11 +108,15 @@ async function request(path, options = {}) {
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
     track('api_error', { path, status: response.status });
-    const detail = typeof body?.detail === 'string' ? body.detail.trim() : '';
+    const structured = body?.detail && typeof body.detail === 'object' && !Array.isArray(body.detail) ? body.detail : null;
+    const detail = typeof body?.detail === 'string' ? body.detail.trim() : (structured?.message || '').trim();
     const fallback = response.status === 422
       ? 'Сервер не принял данные для обработки.'
       : `Ошибка API: ${response.status}`;
-    throw new Error(detail || fallback);
+    const error = new Error(detail || fallback);
+    error.status = response.status;
+    if (structured) Object.assign(error, { code: structured.code, retryable: !!structured.retryable, fallback: !!structured.fallback });
+    throw error;
   }
   return response.json();
 }

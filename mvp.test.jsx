@@ -323,7 +323,9 @@ describe('MVP core flow', () => {
     fireEvent.click(screen.getAllByRole('button', { name: /Новый кейс/ })[0]);
     await screen.findByLabelText('02 / Отрасль');
     fireEvent.click(screen.getByRole('button', { name: 'Сгенерировать кейс' }));
-    await screen.findByText('Получился повтор предыдущего кейса. Попробуй сгенерировать ещё раз.');
+    const repeat = await screen.findByText(/уже есть в твоей истории/);
+    expect(repeat.closest('form')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Взять готовый кейс этого направления и уровня' })).toBeTruthy();
     expect(api.generate).toHaveBeenLastCalledWith(expect.objectContaining({ recentCases: [previous.caseText] }));
     expect(JSON.parse(localStorage.getItem(STORAGE_KEY))).toHaveLength(1);
   });
@@ -409,10 +411,27 @@ describe('MVP core flow', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Сгенерировать кейс' }));
     await screen.findByLabelText('02 / Отрасль');
     fireEvent.click(screen.getByRole('button', { name: 'Сгенерировать кейс' }));
-    await screen.findByText('Генерация недоступна');
+    const failure = await screen.findByText(/Генерация недоступна\. Настройки сохранены\./);
+    // The error sits in the form next to the button, not at the top of the page.
+    expect(failure.closest('form')).toBeTruthy();
     expect(JSON.parse(localStorage.getItem(STORAGE_KEY))).toHaveLength(0);
-    fireEvent.click(screen.getByRole('button', { name: 'Сгенерировать кейс' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Попробовать ещё раз' }));
     await screen.findByRole('heading', { name: 'Твой ход' });
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY))).toHaveLength(1);
+    const [first, second] = api.generate.mock.calls.map(([payload]) => payload.requestId);
+    expect(first).toBeTruthy();
+    expect(second).not.toBe(first);
+  });
+  it('offers a ready case of the same direction and level after a failed generation', async () => {
+    api.generate.mockRejectedValueOnce(Object.assign(new Error('Модель сейчас не отвечает.'), { code: 'model_unavailable', retryable: true, fallback: true }));
+    render(<MvpApp initialScreen="library"/>);
+    fireEvent.click(screen.getByRole('button', { name: 'Сгенерировать кейс' }));
+    await screen.findByLabelText('02 / Отрасль');
+    fireEvent.click(screen.getByRole('button', { name: 'Сгенерировать кейс' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Взять готовый кейс этого направления и уровня' }));
+    await screen.findByRole('heading', { name: 'Твой ход' });
+    const [failed, ready] = api.generate.mock.calls.map(([payload]) => payload);
+    expect(ready).toMatchObject({ readyCase: true, difficulty: failed.difficulty, interviewType: failed.interviewType, industry: failed.industry });
     expect(JSON.parse(localStorage.getItem(STORAGE_KEY))).toHaveLength(1);
   });
   it('opens a suggested topic and submits the selected direction and level', async () => {

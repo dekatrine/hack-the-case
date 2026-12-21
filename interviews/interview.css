@@ -168,3 +168,8 @@ button.iv-card:hover { border-color: var(--iv-lime); }
 .iv-typing span { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--iv-lime); color: #111; font-weight: 700; font-size: 12px; animation: iv-pulse 1.2s ease-in-out infinite; }
 @keyframes iv-pulse { 50% { opacity: .45; } }
 @media (prefers-reduced-motion: reduce) { .iv-typing span { animation: none; } }
+.iv-locked-list { display: flex; flex-wrap: wrap; gap: 6px; }
+button.iv-locked { border: 1px dashed var(--iv-border); background: transparent; color: inherit; border-radius: 10px; padding: 6px 10px; min-height: 40px; cursor: pointer; font: inherit; display: inline-flex; gap: 6px; align-items: center; }
+button.iv-locked:hover, button.iv-locked:focus-visible { border-color: var(--iv-lime); }
+.iv-causal h3 { margin: 10px 0 4px; font-size: 15px; }
+.iv-causal ul { margin: 0; padding-left: 18px; }
