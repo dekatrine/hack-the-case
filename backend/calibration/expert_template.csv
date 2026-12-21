@@ -1,0 +1,2 @@
+control_id,case_id,class,expert_id,criterion_id,status,score_0_4,evidence_turn_id,evidence_quote,comment,total_0_100,time_spent_min
+strong-long-school,english-school-retention,strong_long,,K1,observed|not_observed,,,,,,

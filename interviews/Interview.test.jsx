@@ -90,9 +90,12 @@ it('creates a configured interview, opens the selected evidence and evaluates on
   }));
   const brief = screen.getByRole('region', { name: 'Короткий брифинг' });
   expect(within(brief).getByRole('list', { name: 'Исходные цифры' }).textContent).toContain('200 оформили');
+  // C04a: цельный текст без полей «Продукт / Для кого»
+  expect(brief.textContent).not.toMatch(/Для кого|\*\*/);
+  expect(brief.querySelector('.iv-narrative').textContent).toMatch(/^Ты продакт-менеджер\. Ночная доставка/);
   const full = within(brief).getByText('Полное условие').closest('details');
   expect(full.open).toBe(false);
-  expect(full.textContent).toContain('Те, кто покупает после закрытия магазинов.');
+  expect(full.textContent).toContain('те, кто покупает после закрытия магазинов.');
 
   click('Начать собес');
   const question = screen.getByRole('heading', { name: 'Что уточнишь про покупку ночью?' });

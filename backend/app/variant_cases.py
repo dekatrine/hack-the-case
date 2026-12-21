@@ -166,6 +166,73 @@ def variant_intro(story):
     ])
 
 
+def _sentence(text):
+    text = (text or "").strip()
+    if not text:
+        return ""
+    text = text[0].upper() + text[1:]
+    return text if text[-1] in ".!?…" else text + "."
+
+
+def variant_narrative(story):
+    """C04a: цельная легенда для экрана старта и шторки. Поля product/audience/... — только метаданные."""
+    first = " ".join(x for x in (
+        "Ты продакт-менеджер.", _sentence(story.product),
+        ("Пользуются им " + story.audience.strip()[0].lower() + story.audience.strip()[1:].rstrip(".!") + ".") if story.audience.strip() else "",
+    ) if x)
+    second = " ".join(x for x in (story.intro.strip(), _sentence(story.difference), _sentence(story.change)) if x)
+    text = f"{first}\n\n{second}\n\nС чего начнёшь и как поймёшь, что делать?"
+    labels = re.search(r"(^|\n)\s*\**\s*(продукт|для кого|задача команды|особенность)\s*\**\s*[:\n]", text, re.I)
+    return "" if labels or "**" in text else text
+
+
+NARRATIVE_SYSTEM = (
+    "Представь, что ты руководитель продукта и даёшь кандидату задачу на собеседовании. Начни с конкретной ситуации и роли человека. "
+    "Покажи, что делает пользователь продукта, что изменилось и почему команда обратилась к кандидату именно сейчас. Вплети известное "
+    "ограничение в рассказ. Заверши одним открытым вопросом, который оставляет свободу выбора подхода. Пиши на «ты», короткими "
+    "естественными предложениями, с прописной буквы, в 2–3 коротких абзацах. Используй глаголы и язык отрасли. Бери только переданные "
+    "публичные факты. Не придумывай цифры, цитаты или события. Не раскрывай диагноз, правильное решение, список шагов и скрытые разрезы. "
+    "Верни только текст легенды."
+)
+
+
+def narrative_problems(story, text):
+    """Проверка легенды модели: регистр, поля, абзацы, «ты», вопрос, только публичные числа."""
+    from .htc2.calc import numbers_in
+    text = (text or "").strip()
+    problems = []
+    if not text or not text[0].isupper():
+        problems.append("регистр")
+    if re.search(r"(^|\n)\s*\**\s*(продукт|для кого|задача команды|задача|особенность)\s*\**\s*[:\n]", text, re.I) or "**" in text:
+        problems.append("поля")
+    paragraphs = [p for p in text.split("\n\n") if p.strip()]
+    if not 2 <= len(paragraphs) <= 3:
+        problems.append("абзацы")
+    if not re.search(r"\b(ты|тебе|твой|твоя|твои)\b", text, re.I):
+        problems.append("ты")
+    if not text.endswith("?"):
+        problems.append("вопрос")
+    public = " ".join((story.intro, story.product, story.audience, story.difference, story.change))
+    allowed = {round(n, 4) for n in numbers_in(public)}
+    if any(round(n, 4) not in allowed for n in numbers_in(text)):
+        problems.append("числа")
+    return problems
+
+
+def model_narrative(story, call_model, attempts=2):
+    """Модель пишет легенду по открытой части; при ошибке — ещё раз с теми же фактами, затем шаблон."""
+    prompt = (f"Продукт: {story.product}\nКто пользуется: {story.audience}\nОсобенность: {story.difference}\n"
+              f"Что меняет команда: {story.change}\nОткрытые факты: {story.intro}")
+    for _ in range(attempts):
+        try:
+            text = call_model(NARRATIVE_SYSTEM, prompt, temperature=0.5, max_tokens=600, max_retries=1, timeout=15)
+        except Exception:
+            break
+        if not narrative_problems(story, text):
+            return text.strip()
+    return variant_narrative(story)
+
+
 def recent_profile_repeated(story, recent_cases):
     profile = (story.product, story.audience, story.difference)
     for previous in recent_cases:

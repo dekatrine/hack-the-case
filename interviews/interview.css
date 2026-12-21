@@ -168,3 +168,4 @@ button.iv-card:hover { border-color: var(--iv-lime); }
 .iv-typing span { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--iv-lime); color: #111; font-weight: 700; font-size: 12px; animation: iv-pulse 1.2s ease-in-out infinite; }
 @keyframes iv-pulse { 50% { opacity: .45; } }
 @media (prefers-reduced-motion: reduce) { .iv-typing span { animation: none; } }
+.iv-narrative p + p { margin-top: 10px; }

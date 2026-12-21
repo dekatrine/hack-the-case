@@ -172,6 +172,37 @@ async function generateStream(payload, onChunk) {
   return result;
 }
 
+const post = (path, payload) => request(path, { method: 'POST', body: JSON.stringify(payload ?? {}) });
+
+// Hack the Case 2.0: кейсы со скрытым миром. Скрытые данные приходят только после завершения.
+export const api2 = {
+  cases: () => request('/api/v2/cases'),
+  case: (id) => request(`/api/v2/cases/${encodeURIComponent(id)}`),
+  start: (payload) => post('/api/v2/attempts', payload),
+  attempts: () => request('/api/v2/attempts'),
+  attempt: (id) => request(`/api/v2/attempts/${encodeURIComponent(id)}`),
+  turn: (id, text, clientTurnId) => post(`/api/v2/attempts/${encodeURIComponent(id)}/turns`, { text, clientTurnId }),
+  finish: (id, reason = 'done') => post(`/api/v2/attempts/${encodeURIComponent(id)}/finish`, { reason }),
+  hint: (id) => post(`/api/v2/attempts/${encodeURIComponent(id)}/hint`),
+  material: (id, factId) => post(`/api/v2/attempts/${encodeURIComponent(id)}/materials/${encodeURIComponent(factId)}`),
+  draft: (id, text) => request(`/api/v2/attempts/${encodeURIComponent(id)}/draft`, { method: 'PUT', body: JSON.stringify({ text }) }),
+  learn: (id, step, option) => post(`/api/v2/attempts/${encodeURIComponent(id)}/learning`, { step, option }),
+  defense: (id) => post(`/api/v2/attempts/${encodeURIComponent(id)}/defense`),
+  defenseAnswer: (id, answer) => post(`/api/v2/attempts/${encodeURIComponent(id)}/defense/answer`, { answer }),
+  profile: () => request('/api/v2/profile'),
+  profileSettings: (intervals) => request('/api/v2/profile/settings', { method: 'PUT', body: JSON.stringify({ intervals }) }),
+  exercises: (skill) => request(`/api/v2/exercises${skill ? `?skill=${encodeURIComponent(skill)}` : ''}`),
+  exercise: (id, answer) => post(`/api/v2/exercises/${encodeURIComponent(id)}`, { answer }),
+  vacancy: (text) => post('/api/v2/vacancy', { text }),
+  upload: (name, contentBase64) => post('/api/v2/upload', { name, contentBase64 }),
+  own: (payload) => post('/api/v2/own', payload),
+  ownDefense: (id, answer) => post(`/api/v2/own/${encodeURIComponent(id)}/defense`, { answer }),
+  retry: (id, criterionId, answer) => post(`/api/v2/attempts/${encodeURIComponent(id)}/retry`, { criterionId, answer }),
+  industries: () => request('/api/v2/industries'),
+  generate: (payload) => post('/api/v2/generate', payload),
+  shared: (id) => request(`/api/v2/share/${encodeURIComponent(id)}`),
+};
+
 export const api = {
   interviewStory: (payload, signal) => request('/api/interviews/story', {
     method: 'POST', body: JSON.stringify(payload), signal,

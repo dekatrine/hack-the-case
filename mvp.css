@@ -385,3 +385,8 @@ html:has(.mvp-condition-sheet[open]) { overflow:hidden; }
 .mvp-section-title { margin: 26px 0 10px; font-size: 15px; color: var(--text-secondary); font-weight: 600; letter-spacing: .02em; }
 .mvp-ready-list { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
 .mvp-resume { border-color: var(--accent); }
+
+/* Вход в кейсы 2.0 из «Практики» */
+.mvp-v2-entry { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin: 0 0 16px; padding: 14px 16px; border: 1px solid var(--clean-border, #373d40); border-radius: 14px; background: var(--clean-surface, #191c1e); }
+.mvp-v2-entry p { margin: 4px 0 0; color: var(--clean-muted, #b0b6ba); font-size: 14px; }
+.mvp-v2-button { display: inline-flex; gap: 6px; align-items: center; min-height: 44px; padding: 0 16px; border-radius: 999px; border: 0; background: #d4ff3a; color: #121700; font-weight: 700; cursor: pointer; }
