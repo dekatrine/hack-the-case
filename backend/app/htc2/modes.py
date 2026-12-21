@@ -35,6 +35,8 @@ SENIOR_ADD = [("K13", 0.10, "Решение с учётом конфликта �
 def rubric_for(world: CaseWorld, grade: str, mode: str = "interview", focus: Optional[str] = None) -> list[dict]:
     """Рубрика попытки: [{id, weight, expected, required}]. Веса обязательных критериев дают 1."""
     criteria = [{"id": c.id, "weight": c.weight, "expected": c.expected, "required": True} for c in world.rubric.criteria]
+    if mode == "research":
+        return [{"id": "K3.research", "weight": 1.0, "expected": ["Открытые вопросы о прошлом поведении, без наведения, факты отдельно от интерпретаций"], "required": True}]
     if mode == "quick" and focus:
         return [c | {"weight": 1.0 if c["id"] == focus else 0.0, "required": c["id"] == focus} for c in criteria]
     if grade == "junior":

@@ -67,6 +67,8 @@ def public_attempt(attempt: dict) -> dict:
         "learning": learning_public(world) if state["mode"] == "learning" else None,
         "learningLog": attempt.get("learning_log", []),
         "defense": attempt.get("defense"),
+        "respondent": ({"name": world.respondents[0].name, "context": world.respondents[0].profile}
+                       if state["mode"] == "research" and world.respondents else None),
     }
     if state["status"] != "finished":
         data["evaluation"] = None
@@ -136,6 +138,8 @@ def start_attempt(payload: StartRequest, x_client_id: Optional[str] = Header(def
         raise HTTPException(status_code=404, detail="Кейс не найден")
     grade = payload.grade if payload.grade in world.grades else world.rubric.grade
     mode = payload.mode if payload.mode in MODE_INFO else "interview"
+    if mode == "research" and not world.respondents:
+        raise HTTPException(status_code=422, detail="В этом кейсе нет респондента для интервью")
     state = new_state(world, mode, grade)
     settings = payload.settings.model_dump()
     if settings["strictness"] == "strict":
@@ -442,3 +446,73 @@ def generate_case(payload: GenerateRequest, x_client_id: Optional[str] = Header(
         return {"case": ready.public() | {"skillLabels": [SKILLS[s] for s in ready.skills if s in SKILLS]}, "generated": False,
                 "message": "Новый сценарий не прошёл проверку, поэтому предлагаем проверенный готовый кейс."}
     raise HTTPException(status_code=503, detail="Не удалось собрать проверенный сценарий. Попробуй ещё раз или выбери кейс из каталога.")
+
+
+# ---------- Профиль и развитие навыков (E05) ----------
+
+def _profile_data(owner: str) -> dict:
+    raw = db.get_profile2(owner)
+    return json.loads(raw) if raw else {}
+
+
+def _all_worlds_for(attempts: list[dict]) -> dict:
+    worlds = dict(load_worlds())
+    for a in attempts:
+        cid = a["state"]["case_id"]
+        if cid not in worlds:
+            w = get_world(cid, a["state"]["case_version"])
+            if w:
+                worlds[cid] = w
+    return worlds
+
+
+@router.get("/profile")
+def profile(x_client_id: Optional[str] = Header(default=None)):
+    from .profile import build
+    owner = _owner(x_client_id)
+    attempts = [json.loads(raw) for raw in db.list_attempts(owner)]
+    return build(attempts, _all_worlds_for(attempts), _profile_data(owner), int(time.time() * 1000))
+
+
+class IntervalsRequest(BaseModel):
+    intervals: list[int] = Field(min_length=2, max_length=6)
+
+
+@router.put("/profile/settings")
+def profile_settings(payload: IntervalsRequest, x_client_id: Optional[str] = Header(default=None)):
+    from .profile import valid_intervals
+    owner = _owner(x_client_id)
+    problem = valid_intervals(payload.intervals)
+    if problem:
+        raise HTTPException(status_code=422, detail=problem)
+    data = _profile_data(owner)
+    data["intervals"] = payload.intervals
+    db.put_profile2(owner, json.dumps(data, ensure_ascii=False), int(time.time() * 1000))
+    return {"intervals": payload.intervals}
+
+
+@router.get("/exercises")
+def list_exercises(skill: Optional[str] = None):
+    from .exercises import EXERCISES, public
+    return {"exercises": [public(e) for e in EXERCISES if not skill or e["skill"] == skill.split(".")[0]]}
+
+
+class ExerciseAnswer(BaseModel):
+    answer: str = Field(min_length=1, max_length=3000)
+
+
+@router.post("/exercises/{exercise_id}")
+def answer_exercise(exercise_id: str, payload: ExerciseAnswer, x_client_id: Optional[str] = Header(default=None)):
+    """Проверка упражнения кодом. В профиле хранится только балл, текст ответа не сохраняется."""
+    from .exercises import by_id, check
+    owner = _owner(x_client_id)
+    exercise = by_id(exercise_id)
+    if not exercise:
+        raise HTTPException(status_code=404, detail="Упражнение не найдено")
+    result = check(exercise, payload.answer)
+    data = _profile_data(owner)
+    data.setdefault("exercises", []).append({"id": exercise_id, "skill": exercise["skill"], "industry": exercise["industry"],
+                                              "score": result["score"], "at": int(time.time() * 1000)})
+    data["exercises"] = data["exercises"][-200:]
+    db.put_profile2(owner, json.dumps(data, ensure_ascii=False), int(time.time() * 1000))
+    return result

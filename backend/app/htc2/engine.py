@@ -179,7 +179,13 @@ def detect(world: CaseWorld, state: dict, text: str) -> dict:
     # Вопрос респонденту продолжается в следующих пунктах, пока кандидат явно не обратился к данным команды
     actions["respondent_units"] = []
     talking = False
+    research = can_ask and state["mode"] == "research"
     for u in units:
+        if research:
+            # Интервью с пользователем: всё адресовано респонденту, кроме выводов для интервьюера (I04)
+            if not re.search(r"^\s*(вывод|итог|факт|интерпретац|для команды|интервьюеру)", u, re.I):
+                actions["respondent_units"].append(u)
+            continue
         if can_ask and RESPONDENT.search(u):
             talking = True
         elif talking and re.search(r"(покаж|дайте|данн|дол[яи]|сколько|разрез|таблиц|воронк|аналитик|команд|отчёт|отчет|^\s*\d[.)])", u, re.I):
@@ -307,10 +313,11 @@ def process_turn(world: CaseWorld, state: dict, text: str, client_turn_id: str =
         state["respondent_turns"].append({"turn": turn_no, "topic": answer["topic"]})
         items.append({"kind": "respondent", "who": answer["who"], "text": answer["text"]})
         asked = " ".join(actions["respondent_units"])
-        open_q = bool(re.search(r"\b(вспомните|расскажите|опишите|как|когда|что происходило|почему)\b", asked, re.I))
+        open_q = bool(re.search(r"(^|\s)(вспомните|расскажите|опишите|как|когда|что|почему|где|с чем)\b", asked, re.I)) and not re.search(r"(^|\s)(вы|вам|у вас)\s+\w+\s+(ли)\b", asked, re.I)
+        past = bool(re.search(r"(последн|в прошлый|что происходило|вспомните|когда вы|как вы)", asked, re.I))
         leading = bool(re.search(r"(правда ли|согласн|не кажется ли|наверное|ведь|разве)", asked, re.I))
         state["flags"]["users"] = True
-        state.setdefault("research_quality", []).append({"turn": turn_no, "open": open_q, "leading": leading})
+        state.setdefault("research_quality", []).append({"turn": turn_no, "open": open_q, "leading": leading, "past": past, "topic": answer["topic"]})
     if True:
         # 2. Запросы фактов команды по остальным пунктам реплики: каждый факт по ID, повтор — без новых данных
         for fact_id in actions["requests"]:
@@ -444,7 +451,7 @@ def process_turn(world: CaseWorld, state: dict, text: str, client_turn_id: str =
             candidates.append({"id": "next_check", "text": "Что проверишь следующим и какой результат изменит твой вывод?", "skill": "K4"})
             candidates.append({"id": "choice", "text": lex(world, "Что будешь делать первым и почему именно это, а не другие варианты?"), "skill": "K7"})
     followup = next((c for c in candidates if c["id"] not in state["asked"]), None)
-    if state["mode"] in ("quick", "full", "takehome", "learning"):
+    if state["mode"] in ("quick", "full", "takehome", "learning", "research"):
         # Без интервьюера: только факты, расчёты и события. В быстрой практике — один вопрос и один ответ
         followup = None
     if followup:

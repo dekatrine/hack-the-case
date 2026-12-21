@@ -429,6 +429,31 @@ def score_K15(world, state, w):
                    gap="Новая вводная не учтена" if not ack else ("План не изменён под вводную" if not adapt else "Не сказано, что сохраняется из плана"))
 
 
+def score_K3_research(world, state, w):
+    """Интервью с пользователем: открытые вопросы, прошлое поведение, без наведения, уточнение события,
+    отделение фактов от интерпретаций в выводе."""
+    research = state.get("research_quality", [])
+    if not research:
+        return _result("K3.research", w, 0 if state["turns"] else None, [], gap="Вопросов респонденту не было")
+    open_share = sum(r["open"] for r in research) / len(research)
+    leading = [r for r in research if r["leading"]]
+    past = [r for r in research if r.get("past")]
+    topics = {r.get("topic") for r in research if r.get("topic") and r.get("topic") != "default"}
+    summary = _find(state, r"(^\s*(вывод|итог|факт)|факт[ыа]?:|интерпретац|она сказала|он сказал|со слов)")
+    separated = _find(state, r"(факт.{0,80}(интерпретац|значит|вывод|гипотез)|интерпретац|это (моё|мое) предположение|это гипотеза)")
+    score = 1 + (open_share >= 0.7) + bool(past and len(topics) >= 2) + bool(summary and separated)
+    if leading:
+        score = min(score, 2)
+    turns = {t["id"]: t for t in state["turns"]}
+    quotes = [{"turn_id": r["turn"], "quote": turns[r["turn"]]["units"][0]} for r in (leading or research)[:1] if turns[r["turn"]]["units"]]
+    quotes += [_quote(x) for x in separated[:1]]
+    gap = ("Есть наводящие вопросы" if leading else "Мало открытых вопросов" if open_share < 0.7
+           else "Мало вопросов о прошлом поведении и разных событиях" if not (past and len(topics) >= 2)
+           else "В выводе факты не отделены от интерпретаций")
+    return _result("K3.research", w, min(score, 4), quotes, gap=gap if score < 4 else "",
+                   strength="Вопросы открытые и про прошлый опыт" if score >= 3 else "")
+
+
 HYP = re.compile(r"(гипотез|предполага|скорее всего|возможно|думаю|причин|потому что|из-за|значит|дело в|виноват)", re.I)
 DEC = re.compile(r"(предлага|выбира|запуска|делаем|рекоменду|начн|вернуть|сменить|верну|сменю)", re.I)
 
@@ -437,7 +462,7 @@ SCORERS = {"K1": score_K1, "K3": score_K3, "K4": score_K4, "K5": score_K5, "K7":
            "K8": score_K8, "K9": score_K9, "K12": score_K12, "K13": score_K13, "K14": score_K14,
            "K2": score_K2, "K6": score_K6, "K10": score_K10, "K11": score_K11, "K15": score_K15,
            "K4.data_quality": score_K4_data_quality, "K4.segmentation": score_K4_segmentation,
-           "K4.interpretation": score_K4_interpretation}
+           "K4.interpretation": score_K4_interpretation, "K3.research": score_K3_research}
 
 
 def generic_scorer(cid):

@@ -66,6 +66,11 @@ SCHEMA = [
         data TEXT NOT NULL,
         created_at BIGINT NOT NULL
     )""",
+    """CREATE TABLE IF NOT EXISTS htc2_profile (
+        owner TEXT PRIMARY KEY,
+        data TEXT NOT NULL,
+        updated_at BIGINT NOT NULL
+    )""",
     """CREATE TABLE IF NOT EXISTS link_codes (
         code TEXT PRIMARY KEY,
         user_id TEXT NOT NULL REFERENCES users(id),
@@ -337,3 +342,20 @@ def world_signatures(owner: str) -> list[str]:
     with _lock:
         rows = get_conn().execute("SELECT signature FROM htc2_worlds WHERE owner = ? ORDER BY created_at", (owner,)).fetchall()
     return [row[0] for row in rows]
+
+
+def get_profile2(owner: str) -> Optional[str]:
+    with _lock:
+        row = get_conn().execute("SELECT data FROM htc2_profile WHERE owner = ?", (owner,)).fetchone()
+    return row[0] if row else None
+
+
+def put_profile2(owner: str, data: str, updated_at: int) -> None:
+    with _lock:
+        conn = get_conn()
+        conn.execute(
+            "INSERT INTO htc2_profile (owner, data, updated_at) VALUES (?, ?, ?) "
+            "ON CONFLICT(owner) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at",
+            (owner, data, updated_at),
+        )
+        conn.commit()
