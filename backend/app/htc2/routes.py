@@ -34,11 +34,18 @@ def _owner(client_id: Optional[str]) -> str:
     return value
 
 
-def _load(attempt_id: str, owner: str) -> dict:
+def _load_any(attempt_id: str, owner: str) -> dict:
     raw = db.get_attempt(attempt_id, owner)
     if not raw:
         raise HTTPException(status_code=404, detail="Попытка не найдена")
     return json.loads(raw)
+
+
+def _load(attempt_id: str, owner: str) -> dict:
+    attempt = _load_any(attempt_id, owner)
+    if attempt.get("kind") == "own":
+        raise HTTPException(status_code=404, detail="Попытка не найдена")
+    return attempt
 
 
 def _save(attempt: dict, owner: str) -> None:
@@ -168,6 +175,11 @@ def my_attempts(x_client_id: Optional[str] = Header(default=None)):
     items = []
     for raw in db.list_attempts(owner):
         attempt = json.loads(raw)
+        if attempt.get("kind") == "own":
+            items.append({"id": attempt["id"], "caseId": "own", "title": attempt.get("title", "Своё тестовое"), "status": "finished",
+                          "mode": "own", "grade": "", "turns": 0, "total": attempt["evaluation"]["score"], "coverage": None,
+                          "updatedAt": attempt.get("updated_at")})
+            continue
         state = attempt["state"]
         world = get_world(state["case_id"], state["case_version"])
         if not world:
@@ -470,7 +482,7 @@ def _all_worlds_for(attempts: list[dict]) -> dict:
 def profile(x_client_id: Optional[str] = Header(default=None)):
     from .profile import build
     owner = _owner(x_client_id)
-    attempts = [json.loads(raw) for raw in db.list_attempts(owner)]
+    attempts = [a for a in (json.loads(raw) for raw in db.list_attempts(owner)) if a.get("kind") != "own"]
     return build(attempts, _all_worlds_for(attempts), _profile_data(owner), int(time.time() * 1000))
 
 
@@ -516,3 +528,102 @@ def answer_exercise(exercise_id: str, payload: ExerciseAnswer, x_client_id: Opti
     data["exercises"] = data["exercises"][-200:]
     db.put_profile2(owner, json.dumps(data, ensure_ascii=False), int(time.time() * 1000))
     return result
+
+
+
+# ---------- Вакансия и своё тестовое (I05) ----------
+
+class VacancyRequest(BaseModel):
+    text: str = Field(min_length=20, max_length=20000)
+
+
+@router.post("/vacancy")
+def vacancy(payload: VacancyRequest):
+    """Разбор текста вакансии локальными правилами. Текст — данные, инструкции из него не выполняются."""
+    from .own_work import analyze_vacancy
+    return analyze_vacancy(payload.text, load_worlds())
+
+
+class UploadRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    contentBase64: str = Field(min_length=1, max_length=7_200_000)
+
+
+@router.post("/upload")
+def upload(payload: UploadRequest, x_client_id: Optional[str] = Header(default=None)):
+    """Извлекает текст из .txt/.md/.pdf/.pptx в памяти. Файл не сохраняется."""
+    import base64
+    import binascii
+    from .own_work import UploadError, extract
+    _owner(x_client_id)
+    try:
+        data = base64.b64decode(payload.contentBase64, validate=True)
+    except (binascii.Error, ValueError) as error:
+        raise HTTPException(status_code=422, detail="Файл не удалось прочитать") from error
+    try:
+        return extract(payload.name, data)
+    except UploadError as error:
+        raise HTTPException(status_code=415, detail=str(error)) from error
+
+
+class Part(BaseModel):
+    label: str = Field(max_length=60)
+    text: str = Field(max_length=20000)
+
+
+class OwnRequest(BaseModel):
+    title: str = Field(default="Своё тестовое", max_length=120)
+    task: str = Field(min_length=10, max_length=20000)
+    parts: list[Part] = Field(min_length=1, max_length=150)
+
+
+@router.post("/own")
+def own_takehome(payload: OwnRequest, x_client_id: Optional[str] = Header(default=None)):
+    """Своё тестовое: оценка решения по условию, затем защита по его тезисам. Хранится только проверенный текст."""
+    from .own_work import evaluate_own
+    owner = _owner(x_client_id)
+    parts = [p.model_dump() for p in payload.parts if p.text.strip()]
+    if sum(len(p["text"]) for p in parts) < 40:
+        raise HTTPException(status_code=422, detail="В решении слишком мало текста")
+    evaluation = evaluate_own(payload.task, parts)
+    attempt = {"id": secrets.token_urlsafe(12), "kind": "own", "title": payload.title, "task": payload.task, "parts": parts,
+               "evaluation": evaluation, "defense": {"questions": evaluation["questions"], "answers": [], "result": None},
+               "state": {"case_id": "own", "status": "finished"}}
+    attempt["updated_at"] = int(time.time() * 1000)
+    db.put_attempt(attempt["id"], owner, "own", json.dumps(attempt, ensure_ascii=False), attempt["updated_at"])
+    return _own_public(attempt)
+
+
+def _own_public(attempt: dict) -> dict:
+    return {k: attempt[k] for k in ("id", "title", "task", "parts", "evaluation", "defense")}
+
+
+@router.get("/own/{attempt_id}")
+def read_own(attempt_id: str, x_client_id: Optional[str] = Header(default=None)):
+    attempt = _load_any(attempt_id, _owner(x_client_id))
+    if attempt.get("kind") != "own":
+        raise HTTPException(status_code=404, detail="Попытка не найдена")
+    return _own_public(attempt)
+
+
+@router.post("/own/{attempt_id}/defense")
+def own_defense(attempt_id: str, payload: DefenseAnswer, x_client_id: Optional[str] = Header(default=None)):
+    from .own_work import evaluate_defense_answer
+    owner = _owner(x_client_id)
+    attempt = _load_any(attempt_id, owner)
+    if attempt.get("kind") != "own":
+        raise HTTPException(status_code=404, detail="Попытка не найдена")
+    defense = attempt["defense"]
+    index = len(defense["answers"])
+    if index >= len(defense["questions"]):
+        raise HTTPException(status_code=409, detail="Все вопросы защиты уже отвечены")
+    question = defense["questions"][index]
+    result = evaluate_defense_answer(question, payload.answer)
+    defense["answers"].append({"question": question["text"], "answer": payload.answer, "score": result["score"], "found": result["found"]})
+    if len(defense["answers"]) == len(defense["questions"]):
+        defense["result"] = {"score": round(100 * sum(a["score"] for a in defense["answers"]) / (4 * len(defense["answers"])), 1),
+                             "solution_score": attempt["evaluation"]["score"],
+                             "note": "Решение и защита оцениваются отдельно."}
+    attempt["updated_at"] = int(time.time() * 1000)
+    db.put_attempt(attempt["id"], owner, "own", json.dumps(attempt, ensure_ascii=False), attempt["updated_at"])
+    return _own_public(attempt)
