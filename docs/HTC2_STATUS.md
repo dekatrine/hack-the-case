@@ -36,22 +36,25 @@
 | I01 | ✅ backend, 🟡 главная | `modes.py`, `routes.py`, `v2/Modes2.jsx` — быстрая практика, обучение, полный кейс, собеседование, тестовое, защита, работа над ошибками |
 | I03 | ✅ | `modes.rubric_for`, настройки времени/строгости/подсказок, события раньше для Senior |
 | T09 | ✅ | `test_htc2_modes.py::T09Reliability`, `test_htc2_own.py` |
-| T10 | ⏳ | браузерный прогон всех режимов на 390 и 1280 px |
+| T10 | ✅ | headless Chrome 390 и 1280 px: быстрая практика с клавиатуры, собес, шторка, перезагрузка, разбор, исправление, урок, история, новый сценарий, профиль; обучение, тестовое с защитой, своё тестовое из PPTX |
 
 ## Этапы 4–5
 
 | ID | Статус | Где |
 |---|---|---|
-| I04 | ✅ backend | режим `research`, `score_K3_research` |
-| E05 | ✅ backend | `profile.py`, `exercises.py` (20 упражнений, 10 видов) |
-| I05 | ✅ backend | `own_work.py`: вакансия, загрузка txt/pdf/pptx, своё тестовое и защита |
-| Фронт этапов 4–5 | ⏳ | профиль, упражнения, вакансия, загрузка |
-| 30 контрольных решений | ⏳ | |
+| I04 | ✅ | режим `research`, `score_K3_research`, экран в `v2/Practice2.jsx` |
+| E05 | ✅ | `profile.py`, `exercises.py` (20 упражнений, 10 видов), экран `v2/Growth2.jsx` (/skills2) |
+| I05 | ✅ | `own_work.py`, экран «Вакансия» и «Своё тестовое» в `v2/Growth2.jsx` |
+| Голос (I03) | ⏳ не делали | интеграции распознавания речи в проекте нет, кнопок не выводим |
+| 31 контрольное решение | ✅ | `backend/calibration/controls.json`, `test_htc2_calibration.py`, шаблон экспертной разметки |
+| Аналитика (раздел 6) | ✅ | `v2/track2.js`, `docs/HTC2_ANALYTICS.md` |
+| C04a в старом потоке | ✅ | `interviews/narrative.js`, `InterviewBrief.jsx`, `variant_cases.model_narrative` |
+| Модель | 🟡 | формулировки и вторая проверка оценки за флагами `HTC2_MODEL_PHRASING`, `HTC2_MODEL_EVAL`; проверено на фикстурах, на реальной модели не запускалось |
 
 ## Проверки
 
-- `cd backend && . .venv/bin/activate && python -m pytest -q` → 97 passed, 4 skipped
-- `npm run test:unit` → 151 passed; `npm run build` → ok
+- `cd backend && . .venv/bin/activate && python -m pytest -q` → 156 passed, 4 skipped, 45 subtests
+- `npm run test:unit` → 168 passed; `npm run build` → ok
 - Браузер (headless Chrome, 1280 и 390 px): каталог → кейс школы → 4 хода → шторка без потери черновика → перезагрузка с сохранением черновика → разбор → исправление 2 → 4 из 4, исходный итог 38,2 не изменился
 - Реальная модель в 2.0 пока не вызывалась: весь путь работает на локальном движке и правилах
 
@@ -64,5 +67,5 @@ VITE_API_BASE_URL=http://localhost:8000 npm run dev   # открыть /cases2
 
 ## Схема и откат
 
-Новая таблица `htc2_attempts(id, owner, case_id, data, updated_at)`, старые таблицы не менялись.
+Новые таблицы `htc2_attempts`, `htc2_worlds`, `htc2_profile`, старые таблицы не менялись. Ответ `/api/cases/generate` получил поле `caseNarrative`. Новая зависимость `pypdf`.
 Откат: не вливать ветку или откатить merge-коммит. Таблицу можно оставить, старый код её не читает.
