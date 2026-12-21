@@ -394,3 +394,37 @@ class EvaluationHonesty(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class T11LegacyBrief(unittest.TestCase):
+    """C04a для старого потока: сгенерированный вариант получает цельную легенду без полей."""
+
+    def test_variant_narrative(self):
+        from types import SimpleNamespace
+        from app.variant_cases import variant_narrative
+        story = SimpleNamespace(product="оптимизация процесса открытия инвестиционных счетов", audience="Клиенты мобильного банка.",
+                                difference="подписание прямо в приложении", change="нужно понять, что мешает",
+                                intro="Месяц назад из 100 клиентов 64 доходили до подписания. Сейчас — 51.")
+        text = variant_narrative(story)
+        self.assertTrue(text[0].isupper())
+        self.assertNotRegex(text, r"Продукт|Для кого|\*\*")
+        self.assertIn("Оптимизация процесса", text)
+        self.assertTrue(text.endswith("?"))
+        self.assertEqual(len([p for p in text.split("\n\n") if p.strip()]), 3)
+
+    def test_model_narrative_checked_then_fallback(self):
+        from types import SimpleNamespace
+        from app.variant_cases import model_narrative
+        story = SimpleNamespace(product="брокерские счета в мобильном банке", audience="Клиенты банка.", difference="подписание в приложении",
+                                change="одно изменение до кампании", intro="Месяц назад из 100 клиентов 64 доходили до подписания. Сейчас — 51.")
+        good = "Ты отвечаешь за открытие брокерских счетов в мобильном банке.\n\nМесяц назад 64 из 100 клиентов доходили до подписания, сейчас 51. Команда успеет одно изменение.\n\nКак ты выяснишь, что мешает клиентам?"
+        self.assertEqual(model_narrative(story, lambda *a, **k: good), good)
+        bad = "**Продукт** банк\n\nИз 100 клиентов 77 уходят. Что делать?"
+        calls = []
+        def bad_model(*a, **k):
+            calls.append(1)
+            return bad
+        text = model_narrative(story, bad_model)
+        self.assertEqual(len(calls), 2)  # перегенерация только легенды с теми же фактами
+        self.assertNotIn("77", text)
+        self.assertTrue(text.startswith("Ты продакт-менеджер"))

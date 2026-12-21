@@ -66,6 +66,7 @@ class GenerateCaseResponse(BaseModel):
     phases: list[CasePhase] = Field(default_factory=list)
     caseRoute: list[CaseRouteStep] = Field(default_factory=list)
     caseIntro: str = ""
+    caseNarrative: str = ""
     variantId: Optional[str] = None
     focusSkill: Optional[str] = None
     fingerprints: list[str] = Field(default_factory=list)

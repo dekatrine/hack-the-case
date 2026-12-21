@@ -33,7 +33,7 @@ export function configuredRun(result, settings, directionLabel, now = Date.now()
   return {
     id, settings, configured: { graph, variantId: result.variantId, fingerprints: result.fingerprints || [] },
     skeleton: { id: 'configured', label: directionLabel, title, phases, minutes: 25, version: 1 },
-    seed: { id, industry: settings.industry, intro, profile: 'Марина Орлова', groups: [], scenes: {}, clues: [] },
+    seed: { id, industry: settings.industry, intro, narrative: result.caseNarrative || '', profile: 'Марина Орлова', groups: [], scenes: {}, clues: [] },
     queue: [graph[steps[0].id]], history: [], map: [], opened: [], hints: {}, clarified: [],
     choice: '', draft: '', elapsed: 0, status: 'briefing', updatedAt: now, createdAt: now,
   };

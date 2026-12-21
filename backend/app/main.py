@@ -17,7 +17,7 @@ from .ratelimit import build_rate_limit_middleware
 from .data import CASE_STEPS, COURSE_MODULES, DIFFICULTY_LEVELS, INDUSTRIES, SOURCE_NOTES
 from .diagnostic_routes import diagnostic_route
 from .story_routes import build_story
-from .variant_cases import CHECKPOINT, PRACTICE_SKILLS, VARIANTS, generate_variant, variant_intro, variant_route, variant_text
+from .variant_cases import CHECKPOINT, PRACTICE_SKILLS, VARIANTS, generate_variant, model_narrative, variant_intro, variant_narrative, variant_route, variant_text
 from .llm import call_yandex_gpt, stream_yandex_gpt
 from .live_interviewer import LiveReplyRequest, LiveReplyResponse, interviewer_reply
 from .htc2.routes import router as htc2_router
@@ -489,10 +489,17 @@ def _validate_variant(payload):
         raise HTTPException(status_code=422, detail="Неизвестный навык для тренировки.")
 
 
+def narrative_model(*args, **kwargs):
+    """Отдельный вызов для легенды (C04a): без ключа сразу ошибка, и остаётся проверенный шаблон."""
+    from . import llm
+    return llm.call_yandex_gpt(*args, **kwargs)
+
+
 def _selected_variant(payload):
     variant_id, story, fingerprints = generate_variant(payload, call_yandex_gpt)
     return GenerateCaseResponse(
-        caseText=variant_text(story), caseIntro=variant_intro(story), caseRoute=variant_route(story, payload.focusSkill),
+        caseText=variant_text(story), caseIntro=variant_intro(story), caseNarrative=model_narrative(story, narrative_model) if story.product else "",
+        caseRoute=variant_route(story, payload.focusSkill),
         variantId=variant_id, fingerprints=fingerprints, focusSkill=payload.focusSkill,
     )
 
