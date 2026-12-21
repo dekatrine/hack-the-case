@@ -1,4 +1,6 @@
 import skills from '../backend/app/practice_skills.json';
+import { checkClaims, choiceConflict, letterOf } from './numbers.js';
+import { causalCheck } from './causality.js';
 
 export const RUBRIC_VERSION = 1;
 const dimensions = {
@@ -32,8 +34,15 @@ const stem = name => {
   return lower.length > 6 ? lower.slice(0, -2) : lower;
 };
 
-// Сверяет проценты рядом с названием группы с числами сида (долей и показателей).
+// Группы-буквы (A/B/C) с конверсией до и после проверяются точной функцией; остальные — по допуску.
+const lettered = seed => seed.groups.every(group => letterOf(group) && /\s[A-ZА-Я]$/u.test(group)) && Array.isArray(seed.numbers?.base);
+
+// Сверяет числа рядом с названием группы с числами сида. Ошибка — только при явной привязке и явном расхождении.
 export function numberCheck(answer, seed) {
+  if (lettered(seed)) {
+    const check = checkClaims(answer, seed.groups, seed.numbers);
+    return check.issues.length ? { error: check.issues[0].message, check } : { check };
+  }
   const { shares, rates, base = [], before, current } = seed.numbers;
   const overall = [before, current, before + 6];
   for (let i = 0; i < seed.groups.length; i += 1) {
@@ -48,6 +57,8 @@ export function numberCheck(answer, seed) {
   }
   return {};
 }
+
+export { choiceConflict };
 
 const tokens = text => new Set((text.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) || []).map(word => word.slice(0, 6)));
 
@@ -89,13 +100,22 @@ export function assessTurn(run, move, answer, choice, opened) {
   const fact = move.fact === 'recovery' ? recoveryCheck(text, run.seed.recovery) : numberCheck(text, run.seed);
   if (fact.error) grade = Math.min(1, grade);
   if (fact.missing) grade = Math.min(1, grade);
+  // Вывод о причине без проверки — не ошибка в числах, но и не доказательство (3.3)
+  const causal = ['causal', 'decision', 'cause_defense'].includes(move.id) ? causalCheck(run, text) : null;
+  if (causal) grade = Math.min(1, grade);
   const repeat = repeatsEarlier(run, text, move);
   if (repeat) grade = Math.min(1, grade);
-  return { grade, error: fact.error, repeat, quote: text || choice, dimension: move.dimension };
+  return { grade, error: fact.error, causal, check: fact.check ? { issues: fact.check.issues.map(i => i.message), verified: fact.check.verified.length } : undefined, repeat, quote: text || choice, dimension: move.dimension };
+}
+
+// Ошибка считается исправленной, если кандидат вернулся к этому ходу (уточнение, пересмотр) и ответил без расхождений.
+export function unresolvedErrors(run) {
+  return run.history.filter((entry, index) => entry.assessment.error && !run.history.slice(index + 1).some(later =>
+    (later.targetId === entry.id || later.id === `${entry.id}_clarify` || later.revises === entry.id) && !later.assessment.error));
 }
 
 export function debrief(run) {
-  const errors = run.history.filter(entry => entry.assessment.error);
+  const errors = unresolvedErrors(run);
   const defended = run.history.some(entry => entry.kind === 'CHALLENGE' && entry.assessment.grade >= 2);
   const results = Object.entries(dimensions).map(([id, [label, skill, advice]]) => {
     const entries = run.history.filter(entry => entry.assessment.dimension === id);

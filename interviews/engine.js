@@ -1,4 +1,4 @@
-import { assessTurn, RUBRIC_VERSION } from './rubric.js';
+import { assessTurn, choiceConflict, RUBRIC_VERSION } from './rubric.js';
 import { chooseSeed, matchingClues } from './seeds.js';
 import { nextConfiguredTurn } from './configured.js';
 import { answerQuestions, describeRequest, hypothesisIn, probe, reaction } from './interviewer.js';
@@ -89,6 +89,9 @@ export function advance(run, answer, choice, tookMs, now = Date.now()) {
   if (move.evidence && !move.public && !matches.length && !run.hints[move.id]) {
     return { ...run, requestError: request.error, misses: { ...run.misses, [move.id]: request.misses } };
   }
+  // Кнопка и текст говорят о разных группах: уточняем выбор, баллы не трогаем
+  const conflict = move.options === 'segments' ? choiceConflict(choice, answer, run.seed.groups) : null;
+  if (conflict) return { ...run, requestError: conflict };
   const assessment = assessTurn(run, move, text, choice, matches);
   const target = move.target ? targetEntry(run, move) : null;
   const entry = { id: move.id, phase: move.phase, kind: move.kind, label: move.label, answer: text, choice, choiceLabel: optionLabel(move, choice), assessment, tookMs, opened: newlyOpened.map(clue => clue.id), ...(target ? { targetId: target.id, targetQuote: target.quote } : {}) };
