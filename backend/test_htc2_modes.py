@@ -230,3 +230,40 @@ class T09Reliability(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ModelLayer(unittest.TestCase):
+    """Модель на фикстурах: реплика проходит проверку чисел, похвалы и утечек; иначе остаётся ответ кода."""
+
+    def _reply(self, model_text):
+        from app.htc2.model import make_phraser
+        world = W["english-school-retention"]
+        state = new_state(world, "interview", "middle")
+        phrase = make_phraser(lambda system, prompt: model_text)
+        return process_turn(world, state, "Покажите воронку?", phrase=phrase), state
+
+    def test_valid_lead_is_used_and_counted(self):
+        reply, state = self._reply("Вот путь учеников от первого урока до второй оплаты.")
+        self.assertEqual(reply["lead"], "Вот путь учеников от первого урока до второй оплаты.")
+        self.assertEqual(state["model_usage"]["calls"], 1)
+
+    def test_invented_number_praise_and_leak_rejected(self):
+        for bad in ("Из 7 000 учеников многие ушли.", "Отличный вопрос! Вот данные.", "Видно, что преподаватели заняты вечером.", "А что вы думаете?"):
+            reply, _ = self._reply(bad)
+            self.assertNotIn("lead", reply, bad)
+
+    def test_model_error_keeps_code_reply(self):
+        from app.htc2.model import make_phraser
+        world = W["english-school-retention"]
+        state = new_state(world, "interview", "middle")
+
+        def broken(system, prompt):
+            raise TimeoutError()
+        reply = process_turn(world, state, "Покажите воронку?", phrase=make_phraser(broken))
+        self.assertEqual(reply["items"][0]["kind"], "fact")
+        self.assertEqual(state["model_usage"]["errors"], 1)
+
+    def test_disabled_without_key(self):
+        from app.htc2.model import make_evaluator, make_phraser
+        self.assertIsNone(make_phraser())
+        self.assertIsNone(make_evaluator({}))

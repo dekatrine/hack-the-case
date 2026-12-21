@@ -208,7 +208,8 @@ def submit_turn(attempt_id: str, payload: TurnRequest, x_client_id: Optional[str
     if deadline and int(time.time() * 1000) > deadline + 5000:
         raise HTTPException(status_code=409, detail="Время вышло. Ответ сохранён в черновике, работа будет оценена по сделанному.")
     world = get_world(state["case_id"], state["case_version"])
-    reply = process_turn(world, state, payload.text, payload.clientTurnId)
+    from .model import make_phraser
+    reply = process_turn(world, state, payload.text, payload.clientTurnId, phrase=make_phraser() if state["mode"] == "interview" else None)
     if state["mode"] == "takehome":
         attempt["draft"] = ""
     _save(attempt, owner)
@@ -351,7 +352,9 @@ def finish_attempt(attempt_id: str, payload: Optional[FinishRequest] = None, x_c
             state["ended_by"] = "time"
     if not attempt.get("evaluation"):
         try:
-            attempt["evaluation"] = evaluate_attempt(world, state)
+            from .model import make_evaluator
+            attempt["evaluation"] = evaluate_attempt(world, state, model=make_evaluator(state))
+            attempt["evaluation"]["model_usage"] = state.get("model_usage", {})
         except Exception as error:  # оценка не удалась: работа сохраняется, повторить можно позже
             attempt["evaluation"] = None
             attempt["evaluation_error"] = type(error).__name__

@@ -39,6 +39,7 @@ function writeDraft(id, text) {
 
 function ReplyView({ reply }) {
   return <>
+    {reply.lead && <p className="p2-note">{reply.lead}</p>}
     {reply.items.map((item, i) => {
       if (item.kind === 'fact') return <FactView key={i} fact={item.fact}/>;
       if (item.kind === 'respondent') return <div key={i} className="iv-bubble p2-respondent">
