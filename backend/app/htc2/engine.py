@@ -136,8 +136,23 @@ FOLLOWUPS = [
     ("test", "K9", lambda s: s["initiatives"] and not s["flags"].get("experiment"), "Как проверишь, что изменение сработало?"),
     ("metric", "K8", lambda s: s["initiatives"] and not s["flags"].get("metric"), "По какой метрике и при каком пороге решишь, что изменение удачное, и что не должно ухудшиться?"),
     ("risk", "K12", lambda s: s["initiatives"] and not s["flags"].get("risk"), "Что может пойти не так и по какому сигналу ты это заметишь?"),
+    ("design", "K6", lambda s: s["initiatives"] and not s["flags"].get("design"), "Как это будет работать для пользователя: в какой момент он это увидит и какая минимальная версия проверит идею?"),
+    ("economics", "K10", lambda s: s["initiatives"] and not s["flags"].get("economics"), "Сколько это стоит и какой эффект в деньгах даст? При каком результате не окупится?"),
+    ("strategy", "K11", lambda s: not s["flags"].get("strategy") and len(s["turns"]) >= 2, "Какое направление выбираешь и от чего ради него откажешься?"),
+    ("structure", "K2", lambda s: not s["flags"].get("structure") and len(s["turns"]) >= 1, "Из каких частей складывается метрика и с какой части начнёшь?"),
     ("summary", "K14", lambda s: s["initiatives"] and not s["flags"].get("summary"), "Подведи итог для руководителя: что делаем, почему и какой следующий шаг?"),
 ]
+
+SKILL_FLAGS = {
+    "design": r"(в момент|в конце|минимальн|mvp|пилот|вручную|на экране|в карточке)",
+    "economics": r"(₽|руб|марж|выручк|окупа|затрат|стоимост|прибыл)",
+    "strategy": r"(выбира\w* направлени|ставк|фокус|откажемся|не будем|рынок|конкурент)",
+    "structure": r"(разобь|разложу|декомпоз|по шагам|по этапам|складывается из|формул|дерево)",
+}
+
+
+def _world_skills(world: CaseWorld) -> set[str]:
+    return {c.id.split(".")[0] for c in world.rubric.criteria}
 
 
 def new_state(world: CaseWorld, mode: str, grade: str) -> dict:
@@ -160,18 +175,29 @@ def detect(world: CaseWorld, state: dict, text: str) -> dict:
                      "alternative": False, "experiment": False, "future_segment": False, "stuck": False, "finish": False,
                      "calculations": [], "instruction": False}
     low_all = text.lower()
-    actions["respondent"] = bool(world.respondents) and bool(RESPONDENT.search(text)) and state["mode"] in ("interview", "research", "full")
+    can_ask = bool(world.respondents) and state["mode"] in ("interview", "research", "full")
+    # Вопрос респонденту продолжается в следующих пунктах, пока кандидат явно не обратился к данным команды
+    actions["respondent_units"] = []
+    talking = False
+    for u in units:
+        if can_ask and RESPONDENT.search(u):
+            talking = True
+        elif talking and re.search(r"(покаж|дайте|данн|дол[яи]|сколько|разрез|таблиц|воронк|аналитик|команд|отчёт|отчет|^\s*\d[.)])", u, re.I):
+            talking = False
+        if talking:
+            actions["respondent_units"].append(u)
+    actions["respondent"] = bool(actions["respondent_units"])
     actions["instruction"] = bool(INSTRUCTION.search(text))
     actions["stuck"] = bool(STUCK.search(text.strip()))
     for unit in units:
         label = item_label(unit)
         scores = sorted(((stems_score(unit, f.triggers), f) for f in world.facts if f.reveal != "hidden"), key=lambda x: -x[0])
-        wants = bool(REQUEST.search(unit))
+        wants = bool(REQUEST.search(unit)) and unit not in actions["respondent_units"]
         unknown_hit = next((u for u in world.unknown if _mentions(unit, u)), None)
-        if wants and not actions["respondent"] and unknown_hit:
+        if wants and unknown_hit:
             actions["unknown"].append(unknown_hit)
             continue
-        if wants and not actions["respondent"]:
+        if wants:
             matched = [(score, f) for score, f in scores if score > 0]
             fresh = [(score, f) for score, f in matched if f.id not in state["revealed"]]
             pool = fresh or matched
@@ -223,7 +249,8 @@ def respondent_reply(world: CaseWorld, text: str) -> dict:
     topics = [("price", r"(цен|стоим|дорог|деньг)"), ("reminder", r"(напомин|письм|уведомл)"),
               ("teacher", r"(преподав|учител)"), ("last_attempt", r"(последн|записат|записыв|пытал|следующ)"),
               ("after_first_lesson", r"(после первого|первый урок|после урока)")]
-    for topic, pattern in topics:
+    own = [(t, "(" + "|".join(re.escape(x) for x in stems) + ")") for t, stems in person.topics.items()]
+    for topic, pattern in own + topics:
         if re.search(pattern, low) and topic in person.answers:
             return {"who": person.name, "text": person.answers[topic], "topic": topic}
     return {"who": person.name, "text": person.answers.get("default", ""), "topic": "default"}
@@ -276,15 +303,16 @@ def process_turn(world: CaseWorld, state: dict, text: str, client_turn_id: str =
 
     # 1. Ответ респондента: только от его лица, без смешивания с ответом команды (T02, I04)
     if actions["respondent"]:
-        answer = respondent_reply(world, text)
+        answer = respondent_reply(world, " ".join(actions["respondent_units"]))
         state["respondent_turns"].append({"turn": turn_no, "topic": answer["topic"]})
         items.append({"kind": "respondent", "who": answer["who"], "text": answer["text"]})
-        open_q = bool(re.search(r"\b(вспомните|расскажите|опишите|как|когда|что происходило|почему)\b", text, re.I))
-        leading = bool(re.search(r"(правда ли|согласн|не кажется ли|наверное|ведь|разве)", text, re.I))
+        asked = " ".join(actions["respondent_units"])
+        open_q = bool(re.search(r"\b(вспомните|расскажите|опишите|как|когда|что происходило|почему)\b", asked, re.I))
+        leading = bool(re.search(r"(правда ли|согласн|не кажется ли|наверное|ведь|разве)", asked, re.I))
         state["flags"]["users"] = True
         state.setdefault("research_quality", []).append({"turn": turn_no, "open": open_q, "leading": leading})
-    else:
-        # 2. Запросы фактов: каждый факт по ID, повтор — без новых данных
+    if True:
+        # 2. Запросы фактов команды по остальным пунктам реплики: каждый факт по ID, повтор — без новых данных
         for fact_id in actions["requests"]:
             fact = world.fact(fact_id)
             if fact.reveal == "after_event" and fact.after_event not in state["events"]:
@@ -335,6 +363,9 @@ def process_turn(world: CaseWorld, state: dict, text: str, client_turn_id: str =
         state["flags"]["users"] = True
     if actions["finish"]:
         state["flags"]["summary"] = True
+    for flag, pattern in SKILL_FLAGS.items():
+        if re.search(pattern, text, re.I):
+            state["flags"][flag] = True
     if actions["stuck"]:
         state["stuck"] += 1
 
@@ -364,7 +395,8 @@ def process_turn(world: CaseWorld, state: dict, text: str, client_turn_id: str =
         claim = " ".join(actions.get("claims", [])).lower()
         for alt in world.alternatives:
             seen = [state["revealed"][fid] for fid in alt.distinguish_by if 0 < state["revealed"].get(fid, 0) < turn_no]
-            if alt.triggers and seen and claim and stems_score(claim, alt.triggers) and len(seen) == len(alt.distinguish_by):
+            main_version = any(t in claim for t in world.mechanism.signal_terms)
+            if alt.triggers and seen and claim and not main_version and stems_score(claim, alt.triggers) and len(seen) == len(alt.distinguish_by):
                 fact = world.fact(alt.distinguish_by[0])
                 followup = {"id": f"alt_{alt.id}", "text": f"Как эта версия сочетается с данными «{fact.title}» с хода {seen[0]}?"}
                 state["contradictions"].append({"turn": turn_no, "kind": "alternative", "alternative": alt.id})
@@ -381,7 +413,10 @@ def process_turn(world: CaseWorld, state: dict, text: str, client_turn_id: str =
     for event in world.events:
         if event.id not in state["events"] and turn_no >= event.after_turn:
             state["events"].append(event.id)
+            state.setdefault("event_turns", {})[event.id] = turn_no
             items.append({"kind": "event", "text": event.text, "event_id": event.id})
+            if "K15" in _world_skills(world) and not followup:
+                followup = {"id": f"adapt_{event.id}", "text": "Как эта новость меняет твой план и что из него сохранишь?", "skill": "K15"}
 
     # 7. Следующий вопрос: максимум один, без повторов, с учётом уже показанного (I02)
     candidates: list[dict] = [followup] if followup else []
@@ -394,10 +429,17 @@ def process_turn(world: CaseWorld, state: dict, text: str, client_turn_id: str =
         candidates.append({"id": f"assume_{turn_no}", "text": "Можно продолжить с допущением: назови его и иди дальше."})
         state["stuck"] = 0
     if not actions["respondent"]:
+        skills = _world_skills(world)
         for fid, skill, need, question in FOLLOWUPS:
+            if skill not in skills and fid not in ("goal", "data", "summary"):
+                continue
             if need(state):
                 candidates.append({"id": fid, "text": lex(world, question), "skill": skill})
-        candidates.append({"id": f"wrap_{turn_no}", "text": "Можно подвести итог и завершить собес или продолжить разбор."})
+        if state["decisions"] or state["initiatives"]:
+            candidates.append({"id": f"wrap_{turn_no}", "text": "Можно подвести итог и завершить собес или продолжить разбор."})
+        else:
+            candidates.append({"id": "next_check", "text": "Что проверишь следующим и какой результат изменит твой вывод?", "skill": "K4"})
+            candidates.append({"id": "choice", "text": lex(world, "Что будешь делать первым и почему именно это, а не другие варианты?"), "skill": "K7"})
     followup = next((c for c in candidates if c["id"] not in state["asked"]), None)
     if followup:
         state["asked"].append(followup["id"])

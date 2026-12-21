@@ -88,6 +88,12 @@ def _quote(hit: tuple[int, str]) -> dict:
     return {"turn_id": hit[0], "quote": hit[1]}
 
 
+def _terms(world, key: str, default: list[str]) -> str:
+    """Регулярное выражение из общих основ и отраслевых основ кейса."""
+    words = list(default) + list(getattr(world, "scoring", {}).get(key, []))
+    return "(" + "|".join(re.escape(w) if not any(ch in w for ch in "\\.()[]|?*+") else w for w in words) + ")"
+
+
 def _asked(state: dict, followup_id: str) -> bool:
     return followup_id in state["asked"]
 
@@ -122,11 +128,11 @@ def score_K1(world, state, w):
     if not goal:
         return _result("K1", w, 0 if len(state["turns"]) >= 2 else None, [], gap="Цель и разрыв не названы")
     nums = _find(state, rf"((?<![\d,.])({numbers})(?![\d])|разрыв)")
-    guard = _find(state, r"(марж|не снижа|не ухудш|защитн|комплаенс|отказ)")
-    horizon = _find(state, r"(квартал|недел|30 дн|месяц|до (старта|кампании))")
+    guard = _find(state, _terms(world, "guard", ["марж", "не снижа", "не ухудш", "защитн"]))
+    horizon = _find(state, _terms(world, "horizon", ["квартал", "недел", "30 дн", "месяц", "до старта", "срок"]))
     score = 1 + bool(nums) + bool(nums and guard) + bool(nums and guard and horizon)
     return _result("K1", w, min(score, 4), [_quote(x) for x in (nums or goal)[:1] + guard[:1]],
-                   strength="Цель привязана к цифрам" if nums else "", gap="" if guard else "Не названо ограничение по марже")
+                   strength="Цель привязана к цифрам" if nums else "", gap="" if guard else "Не названо ограничение: " + (world.goal.guardrail or "защитная метрика").lower())
 
 
 def score_K3(world, state, w):
@@ -135,24 +141,31 @@ def score_K3(world, state, w):
     if not segs and not research and not _asked(state, "users") and not _asked(state, "future_segment"):
         return _result("K3", w, None, [])
     future = [c for c in state["contradictions"] if c["kind"] == "future_segment"]
-    known = _find(state, r"(ритм|анкет|«когда будет время»|когда будет время|раз в неделю|до первого урока|заранее|вечер)")
-    used_quote = _find(state, r"(вспомнил|цитат|интервью|ученики говорят|по интервью)")
+    known = _find(state, _terms(world, "segment_known", ["заранее", "до первого", "при регистрации", "на входе"]))
+    used_quote = _find(state, r"(вспомнил|цитат|интервью|говорят|по интервью|в обращениях)")
     good_research = [r for r in research if r["open"] and not r["leading"]]
     leading = [r for r in research if r["leading"]]
     score = 1 if segs or research else 0
     if known:
         score = 2
-    if score >= 2 and (good_research or used_quote):
+    seg_fact = world.segment_fact or "F_segments"
+    seg_seen = state["revealed"].get(seg_fact, 0)
+    reads_numbers = [k for k in known if seg_seen and k[0] >= seg_seen and numbers_in(k[1])]
+    if score >= 2 and (good_research or used_quote or reads_numbers):
         score = 3
-    if score >= 3 and _find(state, r"(когда будет время|вечер).{0,80}(слот|время|расписан|запис)|(слот|расписан|запис).{0,80}(когда будет время|вечер)"):
+    link = world.scoring.get("segment_link") or world.mechanism.signal_terms
+    seg_terms = _terms(world, "segment_known", ["заранее"])
+    link_terms = "(" + "|".join(re.escape(t) for t in link) + ")"
+    if score >= 3 and link and _find(state, rf"{seg_terms}.{{0,80}}{link_terms}|{link_terms}.{{0,80}}{seg_terms}"):
         score = 4
     if future and not any(t > future[-1]["turn"] for t, _ in known):
         score = min(score, 1)
     if leading:
         score = min(score, 2)
     quotes = [_quote(x) for x in known[:1] + used_quote[:1]] or [_quote(x) for x in _find(state, r"(сегмент|групп|раздел)")[:1]]
-    gap = "Сегментация по будущей оплате" if future else ("Вопросы ученику наводящие" if leading else "Сегмент не связан с причиной")
-    return _result("K3", w, score, quotes, ["F_segments"] if "F_segments" in state["revealed"] else [], gap=gap)
+    gap = "Сегментация по будущему поведению" if future else ("Вопросы респонденту наводящие" if leading else "Сегмент не связан с причиной")
+    seg = world.segment_fact or "F_segments"
+    return _result("K3", w, score, quotes, [seg] if seg in state["revealed"] else [], gap=gap)
 
 
 def score_K4(world, state, w):
@@ -187,7 +200,7 @@ def score_K4(world, state, w):
         c = wrong[0]
         calc_note = f"Ошибка в расчёте: {c['claimed']:g} вместо {c['expected']:g}"
     return _result("K4", w, score, quotes, useful, strength="Запрошены нужные разрезы" if len(useful) >= 2 else "",
-                   gap=calc_note or ("Не проверены альтернативы (цена, качество)" if not alt_checked else "Сравнение не доведено до вывода"))
+                   gap=calc_note or (("Не проверены альтернативы: " + ", ".join(a.claim.lower() for a in world.alternatives[:2])) if not alt_checked else "Сравнение не доведено до вывода"))
 
 
 def score_K5(world, state, w):
@@ -196,7 +209,7 @@ def score_K5(world, state, w):
         return _result("K5", w, 0 if _asked(state, "hypothesis") else None, [], gap="Версия причины не названа")
     tied = [h for h in hyps if h["facts_known"] and len(h["facts_known"]) > len([f for f in world.facts if f.reveal == "open"])]
     alt = state["flags"].get("alternative")
-    distinguish = _find(state, r"(отлич|различ|проверю,? (не|ли)|исключ|если .{0,40}(то|значит)|покажет)")
+    distinguish = _find(state, r"(отлич|различ|проверю|проверить|исключ|отпада|если .{0,40}(то|значит)|покажет|подтвержда|опроверг)")
     score = 1 + bool(tied) + bool(tied and alt) + bool(tied and alt and distinguish)
     contradicted = [c for c in state["contradictions"] if c["kind"] == "alternative"]
     if contradicted and not state["flags"].get("revision"):
@@ -216,7 +229,7 @@ def score_K7(world, state, w):
     if not inits:
         return _result("K7", w, 0 if _asked(state, "choice") else None, [])
     reason = _find(state, r"(потому что|так как|быстрее|дешевле|сильнее|прямо|отвечает на|бьёт в|быстрее|недел|эффект|охват)")
-    constraint = _find(state, r"(недел|марж|бюджет|успеем|одно изменение|ресурс)")
+    constraint = _find(state, _terms(world, "constraint", ["недел", "марж", "бюджет", "успеем", "одно изменение", "ресурс", "срок"]))
     switch = _find(state, r"(если .{0,60}(переключ|перейду|выберу другое|вернусь)|при условии)")
     effect = [c for c in state["calculations"] if c["kind"] in ("contribution", "new_total")] or state["simulations"]
     score = 1 + bool(reason) + bool(reason and (len(inits) >= 2 or constraint)) + bool(reason and effect and switch)
@@ -228,9 +241,9 @@ def score_K8(world, state, w):
     metrics = state["metrics"]
     if not metrics and not _asked(state, "metric"):
         return _result("K8", w, None, [])
-    hits = _find(state, r"(метрик|порог|успех|п\.?\s?п|доля втор)")
+    hits = _find(state, _terms(world, "metric", ["метрик", "порог", "успех", r"п\.?\s?п", "доля", "конверси"]))
     threshold = [h for h in hits if numbers_in(h[1])]
-    guard = _find(state, r"(марж|отпис|защитн|не (снизит|ухудш))")
+    guard = _find(state, _terms(world, "guard", ["марж", "отпис", "защитн", r"не (снизит|ухудш)"]))
     period = _find(state, r"(недел|дн|месяц|квартал)")
     score = (1 if hits else 0) + bool(threshold) + bool(threshold and guard) + bool(threshold and guard and period)
     return _result("K8", w, min(score, 4), [_quote(x) for x in threshold[:1] + guard[:1]], gap="Нет защитной метрики" if not guard else "Нет срока")
@@ -249,13 +262,13 @@ def score_K9(world, state, w):
 
 
 def score_K12(world, state, w):
-    risks = _find(state, r"(риск|отпис|каннибал|побочн|может (ухудш|упасть)|брон\w* .{0,30}(снима|пусту|простой))")
+    risks = _find(state, _terms(world, "risk", ["риск", "отпис", "каннибал", "побочн", r"может (ухудш|упасть)"]))
     if not risks and not _asked(state, "risk"):
         return _result("K12", w, None, [])
     risk_turns = {tid for tid, _ in risks}
     nearby = [(tid, u) for tid, u in _units(state) if tid in risk_turns]
     signal = [h for h in nearby if re.search(r"(если|при |сигнал|замечу|по доле|выше|ниже)", h[1], re.I)]
-    action = [h for h in nearby if re.search(r"(останов|откач|выключ|верн|сниж|сокращ|ограни|пересмотр)", h[1], re.I)]
+    action = [h for h in nearby if re.search(r"(останов|откач|выключ|верн|сниж|сокращ|ограни|пересмотр|сним|отмен|убер|отключ|не включ|сдвин|перезапущ)", h[1], re.I)]
     threshold = [h for h in signal if numbers_in(h[1])]
     score = (1 if risks else 0) + bool(signal) + bool(signal and action) + bool(threshold and action)
     return _result("K12", w, min(score, 4), [_quote(x) for x in risks[:1] + signal[:1]], gap="Нет сигнала и действия" if not signal else "Нет порога срабатывания")
@@ -297,12 +310,12 @@ def score_K4_segmentation(world, state, w):
     seg_fact = world.segment_fact
     got = state["revealed"].get(seg_fact, 0) > 0
     funnel = state["revealed"].get("F_funnel", 0) > 0
-    reading = _find(state, r"(внутри канал|во всех канал|одинаково|состав|доля реклам|микс|в каждом канал|все каналы)")
+    reading = _find(state, _terms(world, "segment_reading", ["одинаково", "состав", "микс", "внутри", "во всех", "в каждом"]))
     if not got and not funnel:
-        return _result("K4.segmentation", w, 0 if len(state["turns"]) >= 3 else None, [], gap="Нет разреза по каналам или шагам")
+        return _result("K4.segmentation", w, 0 if len(state["turns"]) >= 3 else None, [], gap="Нет разреза по группам или шагам")
     score = 1 + bool(got) + bool(got and funnel) + bool(got and reading)
     return _result("K4.segmentation", w, min(score, 4), [_quote(x) for x in reading[:1]], [f for f in (seg_fact, "F_funnel") if state["revealed"].get(f)],
-                   gap="Разрез не прочитан: внутри каналов или состав" if not reading else "")
+                   gap="Разрез не прочитан: что изменилось внутри групп, а что в их составе" if not reading else "")
 
 
 def score_K4_interpretation(world, state, w):
@@ -334,10 +347,86 @@ def score_K13(world, state, w):
     hits = _find(state, r"(предлага|выбира|запуска|делаем|рекоменду|начн|останавлива)")
     reason = [h for h in hits if re.search(r"(потому что|так как|данные|показал|из-за|раз )", h[1], re.I)]
     condition = _find(state, r"(если .{0,80}(то|переключ|верн|откаж|пересмотр)|при условии|пересмотрю)")
-    constraint = _find(state, r"(недел|кампани|одно изменение|успеем|до старта|срок)")
+    constraint = _find(state, _terms(world, "constraint", ["недел", "одно изменение", "успеем", "до старта", "срок", "бюджет"]))
     score = 1 + bool(reason) + bool(reason and condition) + bool(reason and condition and constraint)
     return _result("K13", w, min(score, 4), [_quote(x) for x in (reason or hits)[:1] + condition[:1]],
                    gap="Нет условия пересмотра" if not condition else ("Не учтено ограничение по сроку" if not constraint else ""))
+
+
+def score_K2(world, state, w):
+    """Структура: декомпозиция метрики или задачи и порядок веток."""
+    lists = [t for t in state["turns"] if len(t.get("labels", [])) >= 2 and re.search(r"(^|\n)\s*\d[.)]", t["text"])]
+    decomp = _find(state, r"(разобь|разложу|декомпоз|по шагам|по этапам|воронк|дерево|формул|= .{0,40}[×*]|складывается из|состоит из)")
+    order = _find(state, r"(сначала|в первую очередь|начну с|потом|затем|дальше|самый большой|крупнейш|где больше всего)")
+    closing = _find(state, r"(исключ|отпада|закрываю ветку|не подтвердил|остаётся|осталась|не считаю|не учитываю|значит)")
+    if not (lists or decomp or order):
+        return _result("K2", w, 0 if len(state["turns"]) >= 4 else None, [], gap="Нет структуры разбора")
+    score = 1 + bool(decomp) + bool(decomp and order) + bool(decomp and order and closing)
+    quotes = [_quote(x) for x in (decomp or order)[:1] + closing[:1]]
+    if not quotes and lists:
+        quotes = [{"turn_id": lists[0]["id"], "quote": lists[0]["units"][0]}]
+    return _result("K2", w, min(score, 4), quotes, strength="Задача разложена на части и пройдена по порядку" if score >= 3 else "",
+                   gap="Метрика не разложена на множители или шаги" if not decomp else ("Не видно порядка веток" if not order else "Ветки не закрыты выводами"))
+
+
+def score_K6(world, state, w):
+    """Проектирование решения: для кого, в какой момент, как работает, минимальная версия."""
+    inits = state["initiatives"]
+    if not inits:
+        return _result("K6", w, 0 if _asked(state, "choice") else None, [], gap="Решение не предложено")
+    who = _find(state, r"(для (тех|учеников|клиентов|пользователей|авторов|новых|групп|сегмент)|кому|в момент|в конце|после (первого|оплат|заказ|урок)|на экране|в карточке|в корзине)")
+    terms = world.mechanism.signal_terms
+    linked = [(t, u) for t, u in _units(state) if any(x in u.lower() for x in terms) and re.search(r"(предлага|сдела|добав|покаж|внедр|запуска|верн|убер|измен)", u, re.I)]
+    mvp = _find(state, r"(mvp|минимальн|сначала вручную|вручную|пилот|на части|прототип|без разработки|за неделю|упрощ\w* верси)")
+    score = 1 + bool(who) + bool(who and linked) + bool(who and linked and mvp)
+    return _result("K6", w, min(score, 4), [_quote(x) for x in (linked or who)[:1] + mvp[:1]],
+                   gap="Не сказано, для кого и в какой момент" if not who else ("Решение не связано с причиной" if not linked else "Нет минимальной версии для проверки"))
+
+
+def score_K10(world, state, w):
+    """Экономика: деньги, сравнение эффекта и затрат, чувствительность. Арифметика проверяется кодом."""
+    money = _find(state, r"(₽|руб|марж|выручк|доход|окупа|roi|ltv|cac|юнит|прибыл|затрат|стоимост|бюджет)")
+    if not money and not _asked(state, "economics"):
+        return _result("K10", w, None, [])
+    numeric = [h for h in money if numbers_in(h[1])]
+    compare = _find(state, r"(окупа|дешевле|дороже|против|vs|больше, чем|меньше, чем|на каждый|за счёт|принес|даст .{0,60}(₽|руб|тыс|млн)|, но .{0,60}(меньше|ниже|потер|−)|ценой|маржа \d)")
+    sensitivity = _find(state, r"(в худшем|при сниж|если .{0,40}(упад|сниз|окаж)|чувствительн|диапазон|от .{0,10}\d.{0,15} до .{0,10}\d|пессимист|оптимист)")
+    wrong = [c for c in state["calculations"] if not c.get("ok", True)]
+    score = (1 if money else 0) + bool(numeric) + bool(numeric and compare) + bool(numeric and compare and sensitivity)
+    if wrong:
+        score = min(score, 2)
+    return _result("K10", w, min(score, 4), [_quote(x) for x in (numeric or money)[:1] + sensitivity[:1]],
+                   gap="Ошибка в расчёте" if wrong else ("Нет чисел в экономике" if not numeric else ("Эффект не сопоставлен с затратами" if not compare else "Нет проверки чувствительности")))
+
+
+def score_K11(world, state, w):
+    """Стратегия: выбор направления с рынком, преимуществом и альтернативными издержками."""
+    choice = _find(state, r"(выбира|ставк|фокус|направлени|стратег|делаем ставку|предлагаю (идти|развивать|сосредоточ))")
+    if not choice and not _asked(state, "strategy"):
+        return _result("K11", w, None, [])
+    market = _find(state, r"(рын|конкурент|спрос|доля рынка|объём|объем|сегмент рынка|аудитори\w* .{0,20}(растёт|больше))")
+    tradeoff = _find(state, r"(не будем|откажемся|отложим|ценой|альтернативн\w* издерж|вместо|жертву|не делаем)")
+    edge = _find(state, r"(преимуществ|сложно повторить|у нас есть|наш\w* (данные|база|канал)|барьер|если .{0,60}(пересмотр|переключ|верн))")
+    score = (1 if choice else 0) + bool(choice and market) + bool(choice and market and tradeoff) + bool(choice and market and tradeoff and edge)
+    return _result("K11", w, min(score, 4), [_quote(x) for x in (choice or market)[:1] + tradeoff[:1]],
+                   gap="Выбор без рынка и конкурентов" if not market else ("Не сказано, от чего отказываемся" if not tradeoff else "Нет преимущества или условия пересмотра"))
+
+
+def score_K15(world, state, w):
+    """Адаптация: реакция на новую вводную. До события навык не наблюдается."""
+    if not state["events"]:
+        return _result("K15", w, None, [])
+    turns = state.get("event_turns", {})
+    after = min(turns.values()) if turns else 0
+    later = [t for t in state["turns"] if t["id"] > after]
+    if not later:
+        return _result("K15", w, None, [])
+    ack = _find(state, r"(с учётом|с учетом|раз (бюджет|срок|кампани)|теперь|новые вводные|урезан|сократил|меньше времени|раньше)", after)
+    adapt = _find(state, r"(пересмотр|переставлю|сокращу|успеем|выберу|оставлю|отложу|урежу|вместо|сдвину|меньше)", after)
+    keep = _find(state, r"(всё ещё|по-прежнему|остаётся|сохраню|не меняю)", after)
+    score = 1 + bool(ack) + bool(ack and adapt) + bool(ack and adapt and (keep or state["flags"].get("revision")))
+    return _result("K15", w, min(score, 4), [_quote(x) for x in (ack or adapt)[:1] + adapt[:1]],
+                   gap="Новая вводная не учтена" if not ack else ("План не изменён под вводную" if not adapt else "Не сказано, что сохраняется из плана"))
 
 
 HYP = re.compile(r"(гипотез|предполага|скорее всего|возможно|думаю|причин|потому что|из-за|значит|дело в|виноват)", re.I)
@@ -346,6 +435,7 @@ DEC = re.compile(r"(предлага|выбира|запуска|делаем|р
 
 SCORERS = {"K1": score_K1, "K3": score_K3, "K4": score_K4, "K5": score_K5, "K7": score_K7,
            "K8": score_K8, "K9": score_K9, "K12": score_K12, "K13": score_K13, "K14": score_K14,
+           "K2": score_K2, "K6": score_K6, "K10": score_K10, "K11": score_K11, "K15": score_K15,
            "K4.data_quality": score_K4_data_quality, "K4.segmentation": score_K4_segmentation,
            "K4.interpretation": score_K4_interpretation}
 

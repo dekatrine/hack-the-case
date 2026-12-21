@@ -203,3 +203,76 @@ def shared_case(case_id: str):
 
 
 __all__ = ["router", "item_label"]
+
+
+# ---------- Новый сценарий (C02) ----------
+
+NARRATIVE_PROMPT = (
+    "Представь, что ты руководитель продукта и даёшь кандидату задачу на собеседовании. Начни с конкретной ситуации и роли человека. "
+    "Покажи, что делает пользователь продукта, что изменилось и почему команда обратилась к кандидату именно сейчас. Вплети известное "
+    "ограничение в рассказ. Заверши одним открытым вопросом, который оставляет свободу выбора подхода. Пиши на «ты», короткими "
+    "естественными предложениями, с прописной буквы, в 2–3 коротких абзацах. Используй глаголы и язык отрасли. Бери только переданные "
+    "публичные факты. Не придумывай цифры, цитаты или события. Не раскрывай диагноз, правильное решение, список шагов и скрытые разрезы. "
+    "Верни только текст легенды."
+)
+
+
+def model_narrator(world):
+    """Модель пишет легенду по открытой части проверенного мира. Ошибка модели — берём шаблон."""
+    import os
+    from ..config import get_settings
+    from ..llm import call_yandex_gpt
+    settings = get_settings()
+    if os.getenv("HTC2_MODEL_NARRATIVE", "1") == "0" or not (settings.yandex_api_key and settings.yandex_folder_id):
+        return None
+    public = world.public()
+    facts = "\n".join(f"- {f['title']}: {f['text']}" for f in public["openFacts"])
+    prompt = (f"Роль кандидата: {world.role}. Продукт: {world.product}.\nОткрытые факты:\n{facts}\n"
+              f"Ограничения: {'; '.join(world.constraints)}.\nНапиши легенду.")
+    try:
+        return call_yandex_gpt(NARRATIVE_PROMPT, prompt, temperature=0.5, max_tokens=700, max_retries=1, timeout=25)
+    except Exception:
+        return None
+
+
+class GenerateRequest(BaseModel):
+    industry: Optional[str] = Field(default=None, max_length=60)
+    repeat: bool = False   # осознанное повторение, когда новые сценарии закончились
+
+
+@router.get("/industries")
+def industries(x_client_id: Optional[str] = Header(default=None)):
+    from .contexts import INDUSTRIES
+    from .generator import candidates
+    owner = _owner(x_client_id)
+    history = db.world_signatures(owner)
+    return {"industries": [{"name": name, "contexts": len(items), "left": len(candidates(name, history))} for name, items in INDUSTRIES.items()]}
+
+
+@router.post("/generate")
+def generate_case(payload: GenerateRequest, x_client_id: Optional[str] = Header(default=None)):
+    from .contexts import INDUSTRIES
+    from .generator import generate
+    owner = _owner(x_client_id)
+    if payload.industry and payload.industry not in INDUSTRIES:
+        raise HTTPException(status_code=400, detail="Такой отрасли нет")
+    history = [] if payload.repeat else db.world_signatures(owner)
+    played = {json.loads(raw)["state"]["case_id"] for raw in db.list_attempts(owner)}
+
+    def fallback():
+        ready = [w for w in load_worlds().values() if w.id not in played and (not payload.industry or w.industry == payload.industry)]
+        return ready[0] if ready else None
+
+    result = generate(payload.industry, history, narrator=model_narrator, fallback=fallback)
+    if result.get("exhausted"):
+        return {"exhausted": True, "message": "Новые сценарии в этой отрасли закончились. Можно осознанно повторить знакомый контекст с другими числами или выбрать другую отрасль."}
+    if "world" in result:
+        world = result["world"]
+        db.put_world(world["id"], owner, result["signature"], json.dumps(world, ensure_ascii=False), int(time.time() * 1000))
+        case = get_world(world["id"])
+        return {"case": case.public() | {"skillLabels": [SKILLS[s] for s in case.skills if s in SKILLS]}, "generated": True}
+    ready = result.get("fallback")
+    if ready:
+        return {"case": ready.public() | {"skillLabels": [SKILLS[s] for s in ready.skills if s in SKILLS]}, "generated": False,
+                "message": "Новый сценарий не прошёл проверку, поэтому предлагаем проверенный готовый кейс."}
+    raise HTTPException(status_code=503, detail="Не удалось собрать проверенный сценарий. Попробуй ещё раз или выбери кейс из каталога.")

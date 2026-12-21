@@ -151,6 +151,7 @@ class Respondent(BaseModel):
     constraints: str
     refusal_reason: str
     answers: dict[str, str] = Field(default_factory=dict)  # тема → ответ от первого лица
+    topics: dict[str, list[str]] = Field(default_factory=dict)  # тема → основы слов вопроса
 
 
 class Brief(BaseModel):
@@ -210,6 +211,9 @@ class CaseWorld(BaseModel):
     rubric: Rubric
     completion: dict[str, int] = Field(default_factory=lambda: {"min_turns": 4, "max_turns": 30})
     strong_approach: str = ""    # один возможный сильный подход, показывается в разборе
+    # Отраслевые основы слов для правил оценки: признаки сегмента до события, защитные метрики,
+    # ограничения, риски, чтение разреза. Пусто — используются общие слова.
+    scoring: dict[str, list[str]] = Field(default_factory=dict)
 
     def fact(self, fact_id: str) -> Optional[Fact]:
         return next((f for f in self.facts if f.id == fact_id), None)

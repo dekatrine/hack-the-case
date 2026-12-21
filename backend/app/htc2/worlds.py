@@ -29,6 +29,10 @@ def load_worlds() -> dict[str, CaseWorld]:
 
 def get_world(case_id: str, version: int | None = None) -> CaseWorld | None:
     world = load_worlds().get(case_id)
+    if world is None and case_id.startswith("gen-"):
+        from .. import db  # сгенерированные миры лежат в базе, одна неизменяемая версия
+        raw = db.get_world_data(case_id)
+        return CaseWorld.model_validate(json.loads(raw)) if raw else None
     if world and version is not None and world.version != version:
         # Попытка заморожена на своей версии: старые версии храним рядом как <id>@<version>.json
         path = WORLDS_DIR / "archive" / f"{case_id}@{version}.json"

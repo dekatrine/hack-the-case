@@ -59,6 +59,13 @@ SCHEMA = [
         data TEXT NOT NULL,
         updated_at BIGINT NOT NULL
     )""",
+    """CREATE TABLE IF NOT EXISTS htc2_worlds (
+        id TEXT PRIMARY KEY,
+        owner TEXT NOT NULL,
+        signature TEXT NOT NULL,
+        data TEXT NOT NULL,
+        created_at BIGINT NOT NULL
+    )""",
     """CREATE TABLE IF NOT EXISTS link_codes (
         code TEXT PRIMARY KEY,
         user_id TEXT NOT NULL REFERENCES users(id),
@@ -305,4 +312,28 @@ def list_attempts(owner: str) -> list[str]:
         rows = get_conn().execute(
             "SELECT data FROM htc2_attempts WHERE owner = ? ORDER BY updated_at DESC LIMIT 100", (owner,)
         ).fetchall()
+    return [row[0] for row in rows]
+
+
+def put_world(world_id: str, owner: str, signature: str, data: str, created_at: int) -> None:
+    """Сгенерированный мир: неизменяемая версия, сохраняется до первого хода (C04b)."""
+    with _lock:
+        conn = get_conn()
+        conn.execute(
+            "INSERT INTO htc2_worlds (id, owner, signature, data, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING",
+            (world_id, owner, signature, data, created_at),
+        )
+        conn.commit()
+
+
+def get_world_data(world_id: str) -> Optional[str]:
+    with _lock:
+        row = get_conn().execute("SELECT data FROM htc2_worlds WHERE id = ?", (world_id,)).fetchone()
+    return row[0] if row else None
+
+
+def world_signatures(owner: str) -> list[str]:
+    """История показов (C02): подписи сценариев, которые этот пользователь уже получал."""
+    with _lock:
+        rows = get_conn().execute("SELECT signature FROM htc2_worlds WHERE owner = ? ORDER BY created_at", (owner,)).fetchall()
     return [row[0] for row in rows]
