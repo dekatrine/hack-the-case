@@ -44,7 +44,7 @@ ALLOWED_ORIGIN_REGEX=https://hack-the-case-web(-[a-z0-9]+)?\.onrender\.com
 Пример:
 
 ```env
-VITE_API_BASE_URL=https://hack-the-case-api.onrender.com
+VITE_API_BASE_URL=https://hack-the-case-api-7ekw.onrender.com
 ```
 
 После обновления env-переменных сделай redeploy frontend, чтобы Vite встроил новый `VITE_API_BASE_URL` в production build.
