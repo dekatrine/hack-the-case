@@ -184,6 +184,9 @@ export const api2 = {
   turn: (id, text, clientTurnId) => post(`/api/v2/attempts/${encodeURIComponent(id)}/turns`, { text, clientTurnId }),
   finish: (id) => post(`/api/v2/attempts/${encodeURIComponent(id)}/finish`),
   retry: (id, criterionId, answer) => post(`/api/v2/attempts/${encodeURIComponent(id)}/retry`, { criterionId, answer }),
+  industries: () => request('/api/v2/industries'),
+  generate: (payload) => post('/api/v2/generate', payload),
+  shared: (id) => request(`/api/v2/share/${encodeURIComponent(id)}`),
 };
 
 export const api = {

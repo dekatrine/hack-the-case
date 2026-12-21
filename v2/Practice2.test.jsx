@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 vi.mock('../api/analytics.js', () => ({ track: vi.fn() }));
 vi.mock('../api/client.js', () => ({ api2: {
   cases: vi.fn(), start: vi.fn(), attempt: vi.fn(), turn: vi.fn(), finish: vi.fn(), retry: vi.fn(),
+  attempts: vi.fn(), industries: vi.fn(), generate: vi.fn(), shared: vi.fn(),
 } }));
 
 import { api2 } from '../api/client.js';
@@ -14,7 +15,9 @@ import Practice2 from './Practice2.jsx';
 const narrative = 'Ты продакт в онлайн-школе.\n\nЗа квартал 18,56% оплатили второй урок.\n\nС чего начнёшь?';
 const caseCard = { id: 'school', title: 'Почему ученики не возвращаются', industry: 'Образование', company: '', minutes: 30,
   source: { kind: 'author', label: 'Авторский кейс' }, skillLabels: ['Аналитика', 'Гипотезы'], brief: { narrative },
+  types: ['diagnostics'], grades: ['junior', 'middle', 'senior'],
   openFacts: [{ id: 'F_base', title: 'Вторые оплаты', text: '928 из 5 000', source: 'Аналитика' }] };
+const bankCard = { ...caseCard, id: 'bank', title: 'Клиенты не доходят до подписания', industry: 'Банк', types: ['experiment'], minutes: 40 };
 const base = { id: 'a1', case: caseCard, mode: 'interview', grade: 'middle', status: 'active', turns: [], revealed: [], map: [], events: [], retries: [], evaluation: null };
 const fact = { id: 'F_funnel', title: 'Путь до второй оплаты', source: 'Аналитика', columns: ['Шаг', 'Было', 'Стало'], rows: [['Прошли урок', 4800, 5000]] };
 const turn = { id: 1, text: '1. Напомнить.\n2. Бронь.', labels: ['Напомнить.', 'Бронь.'], reply: { turn: 1, items: [{ kind: 'fact', fact }], followup: { id: 'hypothesis', text: 'Какая у тебя версия причины?' } } };
@@ -29,7 +32,9 @@ const evaluation = {
 
 beforeEach(() => {
   localStorage.clear();
-  api2.cases.mockResolvedValue({ cases: [caseCard] });
+  api2.cases.mockResolvedValue({ cases: [caseCard, bankCard] });
+  api2.attempts.mockResolvedValue({ attempts: [] });
+  api2.industries.mockResolvedValue({ industries: [{ name: 'Финтех', contexts: 8, left: 24 }] });
   api2.start.mockResolvedValue(base);
   api2.turn.mockResolvedValue({ reply: turn.reply, attempt: { ...base, turns: [turn], revealed: [fact], map: [{ kind: 'Инициатива', text: 'Бронь.', turn: 1 }] } });
   api2.finish.mockResolvedValue({ ...base, status: 'finished', turns: [turn], evaluation });
@@ -38,11 +43,55 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
+describe('Каталог 2.0', () => {
+  it('фильтрует по типу и времени, показывает статус и лучший результат', async () => {
+    api2.attempts.mockResolvedValue({ attempts: [{ id: 'old', caseId: 'school', status: 'finished', total: 71.3, turns: 6, title: 'Школа' }] });
+    render(<Practice2/>);
+    expect(await screen.findByText(/лучший результат 71,3 из 100/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Тип задачи'), { target: { value: 'experiment' } });
+    expect(screen.queryByRole('button', { name: /Почему ученики/ })).toBeNull();
+    expect(screen.getByRole('button', { name: /Клиенты не доходят/ })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Время'), { target: { value: 'short' } });
+    expect(screen.getByText('Под эти фильтры кейсов нет.')).toBeTruthy();
+  });
+
+  it('новый сценарий: генерирует и стартует, при исчерпании предлагает осознанный повтор', async () => {
+    api2.generate.mockResolvedValueOnce({ exhausted: true, message: 'Новые сценарии в этой отрасли закончились.' })
+      .mockResolvedValueOnce({ case: { ...caseCard, id: 'gen-1' }, generated: true });
+    render(<Practice2/>);
+    fireEvent.change(await screen.findByLabelText('Отрасль нового сценария'), { target: { value: 'Финтех' } });
+    fireEvent.click(screen.getByRole('button', { name: /Новый кейс/ }));
+    expect(await screen.findByText(/закончились/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Повторить знакомый контекст/ }));
+    await waitFor(() => expect(api2.start).toHaveBeenCalledWith({ caseId: 'gen-1', mode: 'interview', grade: 'middle' }));
+    expect(api2.generate.mock.calls[1][0]).toEqual({ industry: 'Финтех', repeat: true });
+  });
+
+  it('продолжить сохранённую попытку', async () => {
+    api2.attempts.mockResolvedValue({ attempts: [{ id: 'a1', caseId: 'school', status: 'active', total: null, turns: 2, title: 'Школа' }] });
+    api2.attempt.mockResolvedValue({ ...base, turns: [turn] });
+    render(<Practice2/>);
+    const block = await screen.findByRole('region', { name: 'Продолжить' });
+    fireEvent.click(within(block).getByRole('button', { name: /Школа/ }));
+    expect(await screen.findByText('Какая у тебя версия причины?')).toBeTruthy();
+  });
+
+  it('публичная ссылка показывает только условие', async () => {
+    api2.shared.mockResolvedValue(caseCard);
+    render(<Practice2 attemptId="share:school"/>);
+    expect(await screen.findByText('С чего начнёшь?')).toBeTruthy();
+    expect(screen.queryByText(/Карта решений/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Решить этот кейс/ }));
+    await waitFor(() => expect(api2.start).toHaveBeenCalledWith({ caseId: 'school', mode: 'interview', grade: 'middle' }));
+  });
+});
+
 describe('Кейсы 2.0', () => {
   it('проходит путь: каталог → легенда → ответ списком → условие без потери черновика → разбор → исправление', async () => {
     const onStudy = vi.fn();
     render(<Practice2 onStudy={onStudy}/>);
     fireEvent.click(await screen.findByRole('button', { name: /Почему ученики не возвращаются/ }));
+
     expect(api2.start).toHaveBeenCalledWith({ caseId: 'school', mode: 'interview', grade: 'middle' });
     // Легенда целиком, абзацами, без полей
     const opening = await screen.findByText('С чего начнёшь?');

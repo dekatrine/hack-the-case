@@ -155,37 +155,108 @@ function Debrief({ attempt, onRetry, retrying, onStudy, onNew }) {
   </div>;
 }
 
-export function Catalog({ cases, onStart, busy }) {
-  const [filters, setFilters] = useState({ industry: '', skill: '', type: '', source: '', time: '' });
+const TYPE_LABELS = {
+  diagnostics: 'Поиск первопричин', analytics: 'Аналитика', search: 'Поиск', payments: 'Платежи', experiment: 'Эксперименты',
+  growth: 'Рост', monetization: 'Монетизация', pricing: 'Цены', strategy: 'Стратегия', market_sizing: 'Оценка рынка',
+  economics: 'Юнит-экономика', segmentation: 'Сегментация', retention: 'Удержание', activation: 'Активация',
+  product_sense: 'Product Sense', design: 'Дизайн и улучшение продукта', generated: 'Новый сценарий',
+};
+const GRADE_LABELS = { junior: 'Junior', middle: 'Middle', senior: 'Senior' };
+
+function caseStatus(c, attempts) {
+  const mine = attempts.filter(a => a.caseId === c.id);
+  const done = mine.filter(a => a.status === 'finished' && a.total !== null && a.total !== undefined);
+  const best = done.length ? Math.max(...done.map(a => a.total)) : null;
+  const active = mine.find(a => a.status === 'active');
+  return { status: active ? 'В процессе' : done.length ? 'Пройден' : 'Не начат', best, active };
+}
+
+export function ShareView({ caseId, onStart }) {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
+  useEffect(() => { api2.shared(caseId).then(setData).catch(() => setError('Кейс не найден.')); }, [caseId]);
+  if (error) return <p className="iv-warning" role="alert">{error}</p>;
+  if (!data) return <p role="status">Загружаем условие…</p>;
+  return <div className="p2-share">
+    <p className="p2-meta">{data.source.label} · {data.industry} · {data.minutes} мин</p>
+    <h1 className="p2-title">{data.title}</h1>
+    <div className="iv-bubble p2-ask"><Narrative text={data.brief.narrative}/></div>
+    {data.openFacts.map(f => <FactView key={f.id} fact={f}/>)}
+    <button type="button" className="iv-primary" onClick={() => onStart(data, 'interview', 'middle')}>Решить этот кейс <ArrowRight size={18}/></button>
+  </div>;
+}
+
+export function Catalog({ cases, attempts = [], industries = [], onStart, onGenerate, onContinue, busy, generateNote = '', exhausted = false }) {
+  const [filters, setFilters] = useState({ industry: '', skill: '', type: '', source: '', time: '', grade: '', company: '' });
   const [mode, setMode] = useState('interview');
   const [grade, setGrade] = useState('middle');
+  const [genIndustry, setGenIndustry] = useState('');
+  const [copied, setCopied] = useState('');
   const options = useMemo(() => ({
     industry: [...new Set(cases.map(c => c.industry))],
     skill: [...new Set(cases.flatMap(c => c.skillLabels || []))],
     source: [...new Set(cases.map(c => c.source.label))],
+    type: [...new Set(cases.flatMap(c => c.types || []))].filter(t => TYPE_LABELS[t]),
+    company: [...new Set(cases.map(c => c.company).filter(Boolean))],
   }), [cases]);
   const shown = cases.filter(c => (!filters.industry || c.industry === filters.industry)
     && (!filters.skill || (c.skillLabels || []).includes(filters.skill))
     && (!filters.source || c.source.label === filters.source)
-    && (!filters.time || (filters.time === 'short' ? c.minutes <= 15 : c.minutes > 15)));
+    && (!filters.type || (c.types || []).includes(filters.type))
+    && (!filters.grade || (c.grades || []).includes(filters.grade))
+    && (!filters.company || c.company === filters.company)
+    && (!filters.time || (filters.time === 'short' ? c.minutes <= 25 : c.minutes > 25)));
   const set = (key, value) => setFilters(f => ({ ...f, [key]: value }));
+  const active = attempts.filter(a => a.status === 'active');
+  async function share(c) {
+    const url = `${window.location.origin}/cases2/share/${encodeURIComponent(c.id)}`;
+    try { await navigator.clipboard.writeText(url); setCopied(c.id); } catch { setCopied(`${c.id}:${url}`); }
+  }
   return <div className="p2-catalog">
     <h1>Кейсы с разбором</h1>
     <p className="p2-muted">Данные кейса зафиксированы до старта: интервьюер отвечает только фактами, а разбор цитирует твои слова.</p>
+    {active.length > 0 && <section className="iv-bubble p2-continue" aria-label="Продолжить">
+      <h2>Продолжить</h2>
+      <ul>{active.slice(0, 3).map(a => <li key={a.id}><button type="button" className="iv-text-button" onClick={() => onContinue(a.id)}>
+        {a.title} <small>· {a.turns} ходов</small> <ArrowRight size={16}/></button></li>)}</ul>
+    </section>}
     <fieldset className="p2-modes"><legend>Формат</legend>{MODES.map(m => <button type="button" key={m.id} aria-pressed={mode === m.id} onClick={() => setMode(m.id)}>
       <strong>{m.label}</strong><small>{m.hint}</small></button>)}</fieldset>
     <fieldset className="p2-grades"><legend>Грейд</legend>{GRADES.map(([id, label]) => <button type="button" key={id} aria-pressed={grade === id} onClick={() => setGrade(id)}>{label}</button>)}</fieldset>
+    <section className="iv-bubble p2-generate" aria-label="Новый сценарий">
+      <h2>Новый сценарий</h2>
+      <p className="p2-muted">Генератор собирает новый мир кейса: числа, причину и данные считает код до первого вопроса. Повторов прошлых сценариев не будет.</p>
+      <div className="p2-gen-row">
+        <select aria-label="Отрасль нового сценария" value={genIndustry} onChange={e => setGenIndustry(e.target.value)}>
+          <option value="">Любая отрасль</option>
+          {industries.map(i => <option key={i.name} value={i.name}>{i.name} · осталось {i.left}</option>)}
+        </select>
+        <button type="button" className="iv-primary" disabled={busy} onClick={() => onGenerate(genIndustry, false, mode, grade)}>{busy === 'generate' ? 'Собираем…' : 'Новый кейс'} <ArrowRight size={18}/></button>
+      </div>
+      {generateNote && <p className="p2-note" role="status">{generateNote}</p>}
+      {exhausted && <button type="button" className="iv-text-button" onClick={() => onGenerate(genIndustry, true, mode, grade)}>Повторить знакомый контекст с другими числами</button>}
+    </section>
     <div className="p2-filters" role="group" aria-label="Фильтры">
       <select aria-label="Отрасль" value={filters.industry} onChange={e => set('industry', e.target.value)}><option value="">Все отрасли</option>{options.industry.map(v => <option key={v}>{v}</option>)}</select>
+      <select aria-label="Тип задачи" value={filters.type} onChange={e => set('type', e.target.value)}><option value="">Все типы</option>{options.type.map(v => <option key={v} value={v}>{TYPE_LABELS[v]}</option>)}</select>
       <select aria-label="Навык" value={filters.skill} onChange={e => set('skill', e.target.value)}><option value="">Все навыки</option>{options.skill.map(v => <option key={v}>{v}</option>)}</select>
+      <select aria-label="Грейд кейса" value={filters.grade} onChange={e => set('grade', e.target.value)}><option value="">Любой грейд</option>{Object.entries(GRADE_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+      {options.company.length > 0 && <select aria-label="Компания" value={filters.company} onChange={e => set('company', e.target.value)}><option value="">Все компании</option>{options.company.map(v => <option key={v}>{v}</option>)}</select>}
       <select aria-label="Источник" value={filters.source} onChange={e => set('source', e.target.value)}><option value="">Любой источник</option>{options.source.map(v => <option key={v}>{v}</option>)}</select>
-      <select aria-label="Время" value={filters.time} onChange={e => set('time', e.target.value)}><option value="">Любое время</option><option value="short">До 15 минут</option><option value="long">Больше 15 минут</option></select>
+      <select aria-label="Время" value={filters.time} onChange={e => set('time', e.target.value)}><option value="">Любое время</option><option value="short">До 25 минут</option><option value="long">Больше 25 минут</option></select>
     </div>
     {shown.length === 0 && <p className="p2-muted">Под эти фильтры кейсов нет.</p>}
-    <ul className="p2-cards">{shown.map(c => <li key={c.id}><button type="button" className="iv-card p2-card" disabled={busy} onClick={() => onStart(c, mode, grade)}>
-      <span><small>{c.source.label} · {c.industry}{c.company ? ` · ${c.company}` : ''}</small><strong>{c.title}</strong>
-        <small>{(c.skillLabels || []).slice(0, 4).join(' · ')}</small></span>
-      <span className="p2-time"><Clock3 size={15}/> {c.minutes} мин</span></button></li>)}</ul>
+    <ul className="p2-cards">{shown.map(c => {
+      const st = caseStatus(c, attempts);
+      return <li key={c.id} className="p2-card-wrap"><button type="button" className="iv-card p2-card" disabled={!!busy} onClick={() => st.active ? onContinue(st.active.id) : onStart(c, mode, grade)}>
+        <span><small>{c.source.label} · {c.industry}{c.company ? ` · ${c.company}` : ''}</small><strong>{c.title}</strong>
+          <small>{(c.types || []).filter(t => TYPE_LABELS[t]).slice(0, 2).map(t => TYPE_LABELS[t]).join(' · ')}{c.skillLabels?.length ? ' · ' + c.skillLabels.slice(0, 3).join(', ') : ''}</small>
+          <small className="p2-status">{st.status}{st.best !== null ? ` · лучший результат ${fmt(st.best, 1)} из 100` : ''}</small></span>
+        <span className="p2-time"><Clock3 size={15}/> {c.minutes} мин</span></button>
+        <button type="button" className="iv-text-button p2-share-btn" onClick={() => share(c)}>{copied === c.id ? 'Ссылка скопирована' : 'Ссылка на условие'}</button>
+        {copied.startsWith(`${c.id}:`) && <input readOnly className="p2-share-url" aria-label="Ссылка на условие" value={copied.slice(c.id.length + 1)} onFocus={e => e.target.select()}/>}
+      </li>;
+    })}</ul>
   </div>;
 }
 
@@ -197,15 +268,25 @@ export default function Practice2({ attemptId: initialId = null, onAttemptChange
   const [error, setError] = useState('');
   const [condition, setCondition] = useState(false);
   const [retrying, setRetrying] = useState(false);
+  const [attempts, setAttempts] = useState([]);
+  const [industries, setIndustries] = useState([]);
+  const [generateNote, setGenerateNote] = useState('');
+  const [exhausted, setExhausted] = useState(false);
   const pending = useRef(false);
   const startedAt = useRef(Date.now());
+  const shareId = initialId && initialId.startsWith('share:') ? initialId.slice(6) : null;
 
+  function refreshLists() {
+    api2.attempts().then(data => setAttempts(data.attempts || [])).catch(() => {});
+    api2.industries().then(data => setIndustries(data.industries || [])).catch(() => {});
+  }
   useEffect(() => {
     api2.cases().then(data => { setCases(data.cases); track('case_catalog_opened', { count: data.cases.length }); })
       .catch(err => setError(err.message));
+    refreshLists();
   }, []);
   useEffect(() => {
-    if (!initialId) return;
+    if (!initialId || shareId) return;
     setBusy('load');
     api2.attempt(initialId).then(data => { setAttempt(data); setDraft(readDraft(data.id)); })
       .catch(() => setError('Попытка не найдена. Начни новый сценарий.')).finally(() => setBusy(''));
@@ -228,6 +309,23 @@ export default function Practice2({ attemptId: initialId = null, onAttemptChange
       onAttemptChange(data.id);
       event('case_started', data); event('interview_started', data);
     } catch (err) { setError(err.message); } finally { setBusy(''); }
+  }
+
+  async function generateCase(industry, repeat, mode, grade) {
+    setBusy('generate'); setError(''); setGenerateNote(''); setExhausted(false);
+    try {
+      const data = await api2.generate({ industry: industry || null, repeat });
+      if (data.exhausted) { setExhausted(true); setGenerateNote(data.message); return; }
+      if (data.message) setGenerateNote(data.message);
+      setBusy('');
+      await start(data.case, mode, grade);
+    } catch (err) { setError(err.message); } finally { setBusy(''); }
+  }
+
+  function continueAttempt(id) {
+    setBusy('load');
+    api2.attempt(id).then(data => { setAttempt(data); setDraft(readDraft(data.id)); onAttemptChange(data.id); })
+      .catch(() => setError('Попытка не найдена.')).finally(() => setBusy(''));
   }
 
   async function send(e) {
@@ -277,14 +375,17 @@ export default function Practice2({ attemptId: initialId = null, onAttemptChange
 
   function toCatalog() {
     if (attempt?.status === 'finished') event('next_practice_started', attempt);
-    setAttempt(null); onAttemptChange(null);
+    setAttempt(null); onAttemptChange(null); refreshLists();
   }
 
   return <div className="iv-shell"><div className="iv-panel p2-panel">
     {!attempt && <>
       <button className="iv-text-button" type="button" onClick={onBack}><ArrowLeft size={18}/> Назад</button>
       {error && <p className="iv-warning" role="alert">{error}</p>}
-      {busy === 'load' ? <p role="status">Загружаем попытку…</p> : <Catalog cases={cases} busy={!!busy} onStart={start}/>}
+      {shareId ? <ShareView caseId={shareId} onStart={start}/>
+        : busy === 'load' ? <p role="status">Загружаем попытку…</p>
+          : <Catalog cases={cases} attempts={attempts} industries={industries} busy={busy} onStart={start} onGenerate={generateCase}
+            onContinue={continueAttempt} generateNote={generateNote} exhausted={exhausted}/>}
     </>}
     {attempt && <>
       <div className="p2-top">

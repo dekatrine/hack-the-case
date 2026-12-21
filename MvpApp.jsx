@@ -462,7 +462,7 @@ export default function MvpApp({ initialScreen = 'home' }) {
   };
   const hasChanges = active && hasAttemptChanges(active, attempts.at(-1));
 
-  if (screen === 'cases2') return <Practice2 attemptId={attempt2} onAttemptChange={id => setAttempt2(id)} onBack={() => { setAttempt2(null); go('library'); }} onStudy={(target, params = {}) => { setAttempt2(null); if (params.lessonId) setStudyLesson(params.lessonId); if (params.chapter) setBookChapter(params.chapter); go(target); }}/>;
+  if (screen === 'cases2') return <Practice2 key={attempt2 && attempt2.startsWith('share:') ? attempt2 : 'p2'} attemptId={attempt2} onAttemptChange={id => setAttempt2(id)} onBack={() => { setAttempt2(null); go('library'); }} onStudy={(target, params = {}) => { setAttempt2(null); if (params.lessonId) setStudyLesson(params.lessonId); if (params.chapter) setBookChapter(params.chapter); go(target); }}/>;
   if (screen === 'interviews') return <Interview key={interviewKey} start={interviewStart} onRunChange={(runId, auto) => { replaceNext.current = auto; setInterviewRun(runId || null); }} onMenu={() => { setInterviewStart(null); setInterviewRun(null); setLibFilter('interview'); go('library'); }} onExit={() => { setInterviewStart(null); setInterviewRun(null); go('home'); }} onStudy={(target, params = {}) => { setInterviewStart(null); setInterviewRun(null); setStudyLesson(params.lessonId || null); if (params.chapter) setBookChapter(params.chapter); if (target === 'cards') setTheorySavedOnly(false); go(target); }}/>;
 
   return <div className="mvp-app">

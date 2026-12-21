@@ -247,7 +247,7 @@ def make_world(industry: str, ctx: dict, mech: str, seed: int) -> dict:
     ]
     spec = {
         "id": "gen-" + hashlib.sha1(f"{ctx['id']}|{mech}|{seed}".encode()).hexdigest()[:10], "version": 1,
-        "title": f"{ctx['metric']} упала: {ctx['product'].split('«')[-1].rstrip('»') if '«' in ctx['product'] else ctx['product']}",
+        "title": f"{ctx['metric']} упала" + (f" · «{ctx['product'].split('«')[-1].rstrip('»')}»" if "«" in ctx["product"] else ""),
         "source": {"kind": "ai_simulation", "title": "Сценарий, собранный генератором Hack the Case"},
         "industry": industry, "product": ctx["product"], "audience": who.capitalize(), "audience_job": ctx["action"],
         "business_model": f"Платят за {ctx['money']}", "role": ctx["role"].capitalize(), "problem": f"Упала {ctx['metric'].lower()}",
