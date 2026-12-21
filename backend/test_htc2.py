@@ -356,6 +356,41 @@ class EvaluationHonesty(unittest.TestCase):
         self.assertLess(ev["total"] or 0, 40)
         self.assertIsNotNone(ev["main_error"])
 
+    def test_dismissed_alternative_is_not_contradiction(self):
+        """Кандидат отклоняет цену по данным — это не противоречие."""
+        world = school()
+        state, replies = run(world, "Сколько стоит урок и какая доля оплатила среди дошедших до оплаты?",
+                             "Гипотеза: цена не причина, потому что 87,5% дошедших до оплаты платят.")
+        self.assertFalse([c for c in state["contradictions"] if c["kind"] == "alternative"])
+        state2, _ = run(world, "Сколько стоит урок и какая доля оплатила среди дошедших до оплаты?",
+                        "Гипотеза: ученики уходят из-за высокой цены урока.")
+        self.assertTrue([c for c in state2["contradictions"] if c["kind"] == "alternative"])
+
+    def test_data_question_is_not_initiative(self):
+        world = school()
+        state, replies = run(world, "1. Что менялось в релизах?\n2. Сколько свободных вечерних слотов у преподавателей?")
+        self.assertEqual(state["initiatives"], [])
+        state2, replies2 = run(world, "Какая цель и ограничения?")
+        repeat = [i for i in replies2[-1]["items"] if i["kind"] == "repeat"]
+        self.assertTrue(repeat and "25" in repeat[0]["text"], replies2[-1])
+
+    def test_main_error_quotes_candidate(self):
+        """E02/E04: главная ошибка цитирует слова кандидата, а не пересказ."""
+        world = school()
+        state, _ = run(world, "Какая цель и ограничения?",
+                       "Покажите воронку и разбивку по сегментам. Что поменялось в релизах?",
+                       "Версия: после перехода на самостоятельную запись ученикам вечером нет свободных слотов. Альтернатива - цена, но цена не менялась.")
+        state["status"] = "finished"
+        ev = evaluate_attempt(world, state)
+        error = ev["main_error"]
+        self.assertIsNotNone(error)
+        self.assertTrue(error["evidence"], error)
+        texts = " ".join(t["text"] for t in state["turns"])
+        self.assertIn(error["evidence"][0]["quote"], texts)
+        for c in ev["criteria"]:
+            if c["status"] == "observed":
+                self.assertTrue(c["evidence_quotes"] or c["score"] == 0, c["criterion_id"])
+
 
 if __name__ == "__main__":
     unittest.main()

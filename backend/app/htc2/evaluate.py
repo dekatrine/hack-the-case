@@ -173,6 +173,15 @@ def score_K4(world, state, w):
     if wrong:
         score = min(score, 2)
     quotes = [_quote(x) for x in compare[:2]]
+    # E02: балл опирается на цитату. Нет сравнения — цитируем запрос данных или вывод без данных.
+    if len(quotes) < 2:
+        asks = _find(state, r"(покаж|дай|какие данные|есть ли|разб[еи]|разрез|воронк|сколько|сегмент|по каналам|по когорт)")
+        claims = _find(state, r"(не менял|не изменил|точно|очевидно|наверняка|причина в|дело в)")
+        for hit in (claims if not alt_checked else []) + asks:
+            if len(quotes) >= 2:
+                break
+            if _quote(hit) not in quotes:
+                quotes.append(_quote(hit))
     calc_note = ""
     if wrong:
         c = wrong[0]
@@ -361,6 +370,21 @@ def aggregate(criteria: list[dict], threshold: float = PRELIMINARY_COVERAGE) -> 
             "label": "Предварительная оценка" if coverage < threshold else ""}
 
 
+STRENGTHS = {
+    "K1": "Цель и разрыв до неё названы явно", "K3": "Выделены пользователи, которых проблема касается сильнее",
+    "K4": "Вывод опирается на сравнение данных", "K5": "Версия причины связана с фактами и проверена против альтернативы",
+    "K7": "Выбор обоснован и сравнён с другими вариантами", "K8": "Есть метрика успеха с порогом и защитная метрика",
+    "K9": "Проверка устроена так, что её результат можно интерпретировать", "K12": "Риск назван вместе с сигналом и действием",
+    "K13": "Решение учитывает срок и ограничения", "K14": "Итог собран в ясную рекомендацию со следующим шагом",
+}
+
+
+def plural(n: int, one: str, few: str, many: str) -> str:
+    tail = n % 100
+    word = many if 11 <= tail <= 14 else one if n % 10 == 1 else few if 2 <= n % 10 <= 4 else many
+    return f"{n} {word}"
+
+
 def main_error(criteria: list[dict]) -> Optional[dict]:
     """E04: одна главная ошибка по весу и последствиям. Для сильного ответа не придумываем."""
     candidates = [c for c in criteria if c["status"] == "observed" and c["score"] is not None and c["score"] <= 2]
@@ -407,9 +431,9 @@ def evaluate_attempt(world: CaseWorld, state: dict, model: Optional[Callable] = 
         "criteria": criteria, "raw_local": raw_local, "model_error": model_error,
         "total": summary["total"], "coverage": summary["coverage"], "preliminary": summary["preliminary"], "label": summary["label"],
         "quality": summary["total"], "hints": hints, "independence": "Без подсказок" if not hints else f"Подсказок: {hints}",
-        "completeness": f"{len(state['turns'])} ходов, событий: {len(state['events'])}",
+        "completeness": plural(len(state['turns']), "ход", "хода", "ходов") + (f", новых вводных: {len(state['events'])}" if state['events'] else ""),
         "duration_ms": max(0, (state.get("finished_at") or int(time.time() * 1000)) - state["started_at"]),
-        "strengths": [{"criterion_id": c["criterion_id"], "label": c["label"], "text": c["strength"] or f"{c['label']}: {c['score']} из 4", "quote": c["evidence_quotes"][0]} for c in strengths],
+        "strengths": [{"criterion_id": c["criterion_id"], "label": c["label"], "text": c["strength"] or STRENGTHS.get(c["criterion_id"].split(".")[0], f"Уровень {c['score']} из 4"), "quote": c["evidence_quotes"][0]} for c in strengths],
         "main_error": error, "learning": links,
         "strong_approach": world.strong_approach, "mechanism": world.mechanism.summary,
         "calculations": state["calculations"], "simulations": state["simulations"],

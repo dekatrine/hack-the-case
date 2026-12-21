@@ -172,6 +172,20 @@ async function generateStream(payload, onChunk) {
   return result;
 }
 
+const post = (path, payload) => request(path, { method: 'POST', body: JSON.stringify(payload ?? {}) });
+
+// Hack the Case 2.0: кейсы со скрытым миром. Скрытые данные приходят только после завершения.
+export const api2 = {
+  cases: () => request('/api/v2/cases'),
+  case: (id) => request(`/api/v2/cases/${encodeURIComponent(id)}`),
+  start: (payload) => post('/api/v2/attempts', payload),
+  attempts: () => request('/api/v2/attempts'),
+  attempt: (id) => request(`/api/v2/attempts/${encodeURIComponent(id)}`),
+  turn: (id, text, clientTurnId) => post(`/api/v2/attempts/${encodeURIComponent(id)}/turns`, { text, clientTurnId }),
+  finish: (id) => post(`/api/v2/attempts/${encodeURIComponent(id)}/finish`),
+  retry: (id, criterionId, answer) => post(`/api/v2/attempts/${encodeURIComponent(id)}/retry`, { criterionId, answer }),
+};
+
 export const api = {
   interviewStory: (payload, signal) => request('/api/interviews/story', {
     method: 'POST', body: JSON.stringify(payload), signal,

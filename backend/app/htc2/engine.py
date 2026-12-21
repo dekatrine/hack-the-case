@@ -120,6 +120,9 @@ def lex(world: CaseWorld, text: str) -> str:
     return text
 
 
+DISMISS = re.compile(r"(не причин|не объясня|не объяснит|исключ|не влия|не дело в|не в (цене|качеств|мотивац)|отпада|не подтвержда)", re.I)
+
+
 # ---------- Граф навыков: что спросить дальше ----------
 
 FOLLOWUPS = [
@@ -181,6 +184,8 @@ def detect(world: CaseWorld, state: dict, text: str) -> dict:
                 actions["unknown"].append(label)
         if HYPOTHESIS.search(unit):
             actions["hypotheses"].append(label)
+            if not DISMISS.search(unit):
+                actions.setdefault("claims", []).append(unit)
         if ASSUMPTION.search(unit):
             actions["assumptions"].append(label)
         if DECISION.search(unit):
@@ -194,6 +199,8 @@ def detect(world: CaseWorld, state: dict, text: str) -> dict:
             if FUTURE_SEGMENT.search(unit) and not re.search(r"(нельзя|не стоит|не получится|только после|неизвестн|не знаем заранее)", unit, re.I):
                 actions["future_segment"] = True
         for initiative in world.initiatives:
+            if "?" in unit:
+                break  # вопрос о данных — не предложение решения
             if stems_score(unit, initiative.triggers) and (DECISION.search(unit) or re.search(r"(^\d|предлож|вариант|инициатив|идея|можно)", unit, re.I)):
                 actions["initiatives"].append({"id": initiative.id, "label": label})
     actions["revision"] = bool(REVISION.search(low_all))
@@ -284,7 +291,9 @@ def process_turn(world: CaseWorld, state: dict, text: str, client_turn_id: str =
                 items.append({"kind": "missing", "text": "Таких данных у команды пока нет."})
                 continue
             if fact_id in state["revealed"]:
-                items.append({"kind": "repeat", "fact_id": fact_id, "text": f"Эти данные уже у тебя: «{fact.title}»."})
+                where = "в исходных данных" if fact.reveal == "open" else f"с хода {state['revealed'][fact_id]}"
+                short = f" {fact.text}" if fact.text and not fact.rows and len(fact.text) <= 280 else ""
+                items.append({"kind": "repeat", "fact_id": fact_id, "text": f"«{fact.title}» уже есть {where}.{short}"})
                 continue
             state["revealed"][fact_id] = turn_no
             items.append({"kind": "fact", "fact": fact_answer(fact)})
@@ -351,7 +360,8 @@ def process_turn(world: CaseWorld, state: dict, text: str, client_turn_id: str =
         state["contradictions"].append({"turn": turn_no, "kind": "calc", "calc": c})
         followup = {"id": f"calc_{turn_no}", "text": f"Проверь расчёт: у тебя {fmt(c['claimed'])}. Как получено это число?"}
     if not followup:
-        claim = " ".join(actions["hypotheses"]).lower()
+        # Отклонённую версию («цена не причина») не считаем утверждением этой версии.
+        claim = " ".join(actions.get("claims", [])).lower()
         for alt in world.alternatives:
             seen = [state["revealed"][fid] for fid in alt.distinguish_by if 0 < state["revealed"].get(fid, 0) < turn_no]
             if alt.triggers and seen and claim and stems_score(claim, alt.triggers) and len(seen) == len(alt.distinguish_by):
