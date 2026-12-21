@@ -138,4 +138,14 @@ def check_candidate_calculations(text: str, world) -> list[dict]:
         if cands:
             best = min(cands, key=lambda n: abs(n - expected))
             checks.append({"kind": "weighted", "claimed": best, "expected": round(expected, 4), "ok": close(best, expected, 0.05)})
+    # Явная арифметика «a × b = c», «a / b = c»: проверяем кодом, без знания мира
+    for m in re.finditer(r"(\d[\d\s\u00a0]*[.,]?\d*)\s*([×x*/])\s*(\d[\d\s\u00a0]*[.,]?\d*)\s*=\s*(\d[\d\s\u00a0]*[.,]?\d*)", text):
+        try:
+            a, b, c = (float(g.replace(" ", "").replace("\u00a0", "").replace(",", ".")) for g in (m.group(1), m.group(3), m.group(4)))
+        except ValueError:
+            continue
+        value = a * b if m.group(2) in "×x*" else (a / b if b else None)
+        if value is None:
+            continue
+        checks.append({"kind": "arith", "claimed": c, "expected": round(value, 4), "ok": close(value, c, max(0.01 * abs(value), 0.05)), "text": m.group(0)})
     return checks
