@@ -128,3 +128,40 @@ describe('Регрессионный кейс аналитики', () => {
     expect(plan(skeleton).length).toBeLessThanOrEqual(skeleton.max);
   });
 });
+
+describe('Интервьюер слышит смысл (3.2)', () => {
+  it('конкретные пороги не называют «размытыми», условие пересмотра не требуют повторно', () => {
+    let run = startRun();
+    const say = {
+      scope: 'Знаменатель — визиты, числитель — оплаченные заказы, сравниваем две полные недели.',
+      sanity: 'Сверю заказы в аналитике с журналом платежей за те же даты.',
+      split: 'Покажите конверсию и доли визитов по группам эксперимента до и после.',
+      isolate: 'Группа C с долей 26% просела на 1,5 п.п., вклад −0,39 п.п. объясняет весь спад.',
+      segment_challenge: 'Среднее смешивает группы и скрывает, что упала только C; если сравнить группы, видно, что проверять.',
+      causes: 'Новый ранжировщик опустил доступные товары, вторая версия — упали остатки. Начну с ранжирования, потому что его быстрее проверить.',
+      test: 'Если 95% интервал разницы конверсии целиком внутри ±0,1 п.п., отвергну существенный эффект ранжирования и проверю остатки.',
+    };
+    const seen = [];
+    while (run.status === 'active' && seen.length < 8) {
+      const move = run.queue[0];
+      const id = move.id.replace('_clarify', '');
+      if (!say[id]) break;
+      seen.push(move.id);
+      run = answer(run, say[id], move.options === 'segments' ? 'Группа C' : (move.options?.[0] || ''));
+      if (id === 'causes') expect(run.history.at(-1).assessment.meaning.hypotheses).toBe(2);
+      if (id === 'test') expect(run.lastReaction).toMatch(/Условие пересмотра названо/);
+    }
+    // cause_defense спрашивает ровно то, что уже сказано в «test», — его пропускаем
+    expect(run.queue[0].id).not.toBe('cause_defense');
+    expect(run.history.some(entry => entry.id === 'cause_defense')).toBe(false);
+  });
+
+  it('реакция на пороги из примера', async () => {
+    const { reaction } = await import('./interviewer.js');
+    const run = startRun();
+    const text = 'За 7 дней сравню тест с контролем. Цель — минимум 99% заказов с событием. При росте ошибок оплаты на 0,2 п.п. откатываю.';
+    const line = reaction(run, { id: 'monitor', dimension: 'metrics' }, { grade: 2 }, text, '', '');
+    expect(line).not.toMatch(/размыт/);
+    expect(line).toMatch(/Пороги конкретные/);
+  });
+});

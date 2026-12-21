@@ -1,6 +1,7 @@
 import skills from '../backend/app/practice_skills.json';
 import { checkClaims, choiceConflict, letterOf } from './numbers.js';
 import { causalCheck } from './causality.js';
+import { extract, isJargonWithoutSubstance } from './meaning.js';
 
 export const RUBRIC_VERSION = 1;
 const dimensions = {
@@ -87,12 +88,18 @@ export function assessTurn(run, move, answer, choice, opened) {
     grade = matches >= 3 ? 3 : matches === 2 ? 2 : matches === 1 ? 1 : 0;
     if (grade === 3 && unique < 9) grade = 2;
   }
-  // Метрика без чисел — это перечисление слов, а не критерий успеха.
+  const meaning = extract(text);
+  // Метрика: нужен порог с единицей и срок. Голые числа и перечисление слов — не критерий успеха.
   if (move.dimension === 'metrics' && move.kind !== 'CLARIFY' && !move.scoping) {
-    const numbers = (text.match(/\d+(?:[.,]\d+)?/g) || []).length;
-    if (numbers === 0) grade = Math.min(grade, 1);
-    else if (numbers === 1) grade = Math.min(grade, 2);
+    if (!meaning.thresholds.length) grade = Math.min(grade, 1);
+    else if (!meaning.deadlines.length && !meaning.guardrails.length) grade = Math.min(grade, 2);
+    else if (meaning.thresholds.length && meaning.deadlines.length && unique >= 9) grade = Math.max(grade, 2);
   }
+  // Названное условие пересмотра — проверяемая гипотеза; две самостоятельные версии — структура.
+  if (move.dimension === 'hypotheses' && meaning.revisions.length) grade = Math.max(grade, 2);
+  if (move.dimension === 'structure' && meaning.hypotheses.length >= 2) grade = Math.max(grade, 2);
+  // Термины без решения не дают баллов за длину.
+  if (isJargonWithoutSubstance(meaning)) grade = Math.min(grade, 1);
   if (move.options && !move.justify) grade = choice === move.options[0] ? Math.max(2, grade) : Math.min(1, grade);
   if (move.evidence && opened.length > 0) grade = Math.max(grade, 2);
   if (move.kind === 'CHALLENGE' && !/если|потому|по данным|показа|сравн|провер/i.test(text)) grade = Math.min(1, grade);
@@ -105,7 +112,7 @@ export function assessTurn(run, move, answer, choice, opened) {
   if (causal) grade = Math.min(1, grade);
   const repeat = repeatsEarlier(run, text, move);
   if (repeat) grade = Math.min(1, grade);
-  return { grade, error: fact.error, causal, check: fact.check ? { issues: fact.check.issues.map(i => i.message), verified: fact.check.verified.length } : undefined, repeat, quote: text || choice, dimension: move.dimension };
+  return { grade, error: fact.error, causal, meaning: { hypotheses: meaning.hypotheses.length, revisions: meaning.revisions.length, thresholds: meaning.thresholds.length }, check: fact.check ? { issues: fact.check.issues.map(i => i.message), verified: fact.check.verified.length } : undefined, repeat, quote: text || choice, dimension: move.dimension };
 }
 
 // Ошибка считается исправленной, если кандидат вернулся к этому ходу (уточнение, пересмотр) и ответил без расхождений.

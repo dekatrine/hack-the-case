@@ -1,3 +1,4 @@
+import { extract, remainingGap } from './meaning.js';
 // Живое поведение интервьюера поверх сценария: отвечает на вопросы кандидата фактами кейса,
 // коротко реагирует на ответ, переспрашивает без подсказки и честно говорит, каких данных нет.
 
@@ -91,9 +92,9 @@ const good = {
   structure: ['Структура понятна.', 'Хорошо разложено.'],
   data: ['Да, цифры это подтверждают.', 'Хорошо, опираешься на данные.'],
   hypotheses: ['Принято, условие понятное.', 'Хорошо, это проверяемо.'],
-  choice: ['Выбор понятен.', 'Аргумент принят.'],
+  choice: ['Выбор понятен.', 'Понятно, чем этот вариант лучше.'],
   metrics: ['Понятный порог.', 'Хорошо, это можно измерить.'],
-  risks: ['Риск названный, понятно.', 'Хорошо, план на этот случай есть.'],
+  risks: ['Риск назван, понятно.', 'Хорошо, план на этот случай есть.'],
   communication: ['Чётко.', 'Понятно.'],
 };
 
@@ -115,10 +116,14 @@ export function reaction(run, move, assessment, text, choice, label) {
   const parts = [];
   const hypothesis = hypothesisIn(text);
   const gap = `${gaps[move.dimension] || gaps.structure}.`;
-  if (choice && label) parts.push(assessment.grade >= 3 ? `${label} — принято.` : `${label} — принято, но ${gap}`);
+  // Называем конкретный оставшийся пробел или признаём сделанное, а не повторяем общий совет
+  const remaining = remainingGap(move.dimension, extract(text), run.history);
+  if (choice && label) parts.push(assessment.grade >= 3 || remaining.done ? `${label} — принято.` : `${label} — принято. ${remaining.gap || gap}`);
   if (hypothesis) parts.push(`Версию «${hypothesis}» запомню, проверим на данных.`);
   else if (!parts.length && !move.scoping && !move.reply) {
-    parts.push(assessment.grade >= 3 ? pick(good[move.dimension] || good.structure, `${run.id}:${move.id}`) : `Ок, но ${gap}`);
+    if (remaining.done) parts.push(remaining.done);
+    else if (remaining.gap) parts.push(remaining.gap);
+    else parts.push(assessment.grade >= 3 ? pick(good[move.dimension] || good.structure, `${run.id}:${move.id}`) : `Ок, но ${gap}`);
   }
   return parts.join(' ');
 }
