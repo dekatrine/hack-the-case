@@ -109,7 +109,7 @@ def _result(cid: str, weight: float, score: Optional[int], quotes: list, fact_id
     return {
         "criterion_id": cid, "label": SKILLS.get(cid.split(".")[0], cid), "rubric_version": RUBRIC_VERSION,
         "status": status or ("observed" if observed else "not_observed"), "score": score, "max_score": 4,
-        "weight": weight, "evidence_quotes": quotes[:3], "fact_ids": fact_ids or [],
+        "weight": weight, "evidence_quotes": [q for i, q in enumerate(quotes) if q not in quotes[:i]][:3], "fact_ids": fact_ids or [],
         "strength": strength, "gap": gap if observed and (score or 0) < 4 else "",
         "improvement": QUESTIONS.get(cid.split(".")[0], "") if observed and (score or 0) < 3 else "",
         "confidence": 0.7 if observed else 0.0, "source": "local",
@@ -149,8 +149,8 @@ def score_K3(world, state, w):
     if known:
         score = 2
     seg_fact = world.segment_fact or "F_segments"
-    seg_seen = state["revealed"].get(seg_fact, 0)
-    reads_numbers = [k for k in known if seg_seen and k[0] >= seg_seen and numbers_in(k[1])]
+    seg_seen = state["revealed"].get(seg_fact)
+    reads_numbers = [k for k in known if seg_seen is not None and k[0] >= seg_seen and numbers_in(k[1])]
     if score >= 2 and (good_research or used_quote or reads_numbers):
         score = 3
     link = world.scoring.get("segment_link") or world.mechanism.signal_terms
@@ -168,8 +168,13 @@ def score_K3(world, state, w):
     return _result("K3", w, score, quotes, [seg] if seg in state["revealed"] else [], gap=gap)
 
 
+def _available(world, state) -> list[str]:
+    """Данные, с которыми работал кандидат: запрошенные и выданные заранее (быстрая практика, Junior), кроме открытых в условии."""
+    return [fid for fid, t in state["revealed"].items() if t or (world.fact(fid) and world.fact(fid).reveal != "open")]
+
+
 def score_K4(world, state, w):
-    requested = [fid for fid, t in state["revealed"].items() if t]
+    requested = _available(world, state)
     relevant = set(world.mechanism.confirming_facts + world.mechanism.refuting_facts + [world.segment_fact])
     useful = [f for f in requested if f in relevant]
     calcs = state["calculations"]
@@ -207,7 +212,9 @@ def score_K5(world, state, w):
     hyps = state["hypotheses"]
     if not hyps:
         return _result("K5", w, 0 if _asked(state, "hypothesis") else None, [], gap="Версия причины не названа")
-    tied = [h for h in hyps if h["facts_known"] and len(h["facts_known"]) > len([f for f in world.facts if f.reveal == "open"])]
+    # Версия держится на данных, если к моменту её появления кандидат видел факт, относящийся к причине или разрезу
+    relevant = set(world.mechanism.confirming_facts) | {world.segment_fact, "F_funnel"} | {f for a in world.alternatives for f in a.distinguish_by}
+    tied = [h for h in hyps if set(h["facts_known"]) & relevant]
     alt = state["flags"].get("alternative")
     distinguish = _find(state, r"(отлич|различ|проверю|проверить|исключ|отпада|если .{0,40}(то|значит)|покажет|подтвержда|опроверг)")
     score = 1 + bool(tied) + bool(tied and alt) + bool(tied and alt and distinguish)
@@ -291,8 +298,9 @@ def score_K14(world, state, w):
 
 
 def _revealed_before(state, fact_id, turn):
-    t = state["revealed"].get(fact_id, 0)
-    return 0 < t <= turn
+    if fact_id not in state["revealed"]:
+        return False
+    return state["revealed"][fact_id] <= turn
 
 
 def score_K4_data_quality(world, state, w):
@@ -308,8 +316,8 @@ def score_K4_data_quality(world, state, w):
 
 def score_K4_segmentation(world, state, w):
     seg_fact = world.segment_fact
-    got = state["revealed"].get(seg_fact, 0) > 0
-    funnel = state["revealed"].get("F_funnel", 0) > 0
+    got = seg_fact in state["revealed"]
+    funnel = "F_funnel" in state["revealed"]
     reading = _find(state, _terms(world, "segment_reading", ["одинаково", "состав", "микс", "внутри", "во всех", "в каждом"]))
     if not got and not funnel:
         return _result("K4.segmentation", w, 0 if len(state["turns"]) >= 3 else None, [], gap="Нет разреза по группам или шагам")
@@ -329,7 +337,7 @@ def score_K4_interpretation(world, state, w):
     if not claims:
         return _result("K4.interpretation", w, 0 if len(state["turns"]) >= 3 else None, [], gap="Нет вывода о механизме падения")
     grounded = [c for c in claims if any(_revealed_before(state, f, c[0]) for f in confirming)]
-    alt_checked = any(state["revealed"].get(f, 0) > 0 for alt in world.alternatives for f in alt.distinguish_by)
+    alt_checked = any(f in state["revealed"] for alt in world.alternatives for f in alt.distinguish_by)
     score = 1 + 2 * bool(grounded) + bool(grounded and alt_checked)
     if refuted and not state["flags"].get("revision"):
         score = min(score, 1)

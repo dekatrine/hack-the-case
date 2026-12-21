@@ -33,6 +33,7 @@ const evaluation = {
 
 beforeEach(() => {
   localStorage.clear();
+  localStorage.setItem('htc_consent_v1', '1');
   api2.cases.mockResolvedValue({ cases: [caseCard, bankCard] });
   api2.attempts.mockResolvedValue({ attempts: [] });
   api2.industries.mockResolvedValue({ industries: [{ name: 'Финтех', contexts: 8, left: 24 }] });
@@ -131,6 +132,13 @@ describe('Кейсы 2.0', () => {
       expect(events).toContain(name);
     }
     for (const call of track.mock.calls) expect(JSON.stringify(call[1] || {})).not.toMatch(/Напомнить|Черновик|Альтернатива/);
+  });
+
+  it('без согласия события 2.0 не отправляются', async () => {
+    localStorage.removeItem('htc_consent_v1');
+    render(<Practice2/>);
+    await screen.findByRole('button', { name: /Почему ученики не возвращаются/ });
+    expect(track).not.toHaveBeenCalled();
   });
 
   it('сохраняет ответ при обрыве связи и не создаёт второй ход', async () => {

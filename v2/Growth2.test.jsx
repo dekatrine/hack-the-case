@@ -22,6 +22,7 @@ const profile = {
 };
 
 beforeEach(() => {
+  localStorage.setItem('htc_consent_v1', '1');
   api2.profile.mockResolvedValue(profile);
   api2.exercises.mockResolvedValue({ exercises: [exercise] });
 });

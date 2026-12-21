@@ -5,7 +5,7 @@ import { FactView, Narrative } from './Facts.jsx';
 import { Countdown, DefenseView, HintButton, LearningView, Materials, QuickView, Rating, TakehomeEditor } from './Modes2.jsx';
 
 export { FactView, Narrative };
-import { track } from '../api/analytics.js';
+import { track2 as track } from './track2.js';
 import '../interviews/interview.css';
 import './practice2.css';
 
@@ -133,7 +133,7 @@ function Debrief({ attempt, onRetry, retrying, onStudy, onNew }) {
       <ul className="p2-criteria">{e.criteria.map(c => <li key={c.criterion_id}>
         <details onToggle={ev => ev.currentTarget.open && event('evaluation_criterion_opened', attempt, { criterion: c.criterion_id })}>
           <summary><span>{c.label}</span><b>{c.status === 'observed' ? `${c.score} из 4` : c.status === 'not_required' ? 'не требуется' : 'не проявлен'}</b><small>{c.weight ? `вес ${fmt(c.weight * 100)}%` : ''}</small></summary>
-          {c.evidence_quotes.map(q => <blockquote key={q.turn_id + q.quote}>«{q.quote}» <small>ход {q.turn_id}</small></blockquote>)}
+          {c.evidence_quotes.map((q, qi) => <blockquote key={qi}>«{q.quote}» <small>ход {q.turn_id}</small></blockquote>)}
           {c.status === 'not_observed' && <p className="p2-muted">Не было возможности проявить этот навык — в итог не входит.</p>}
           {c.status === 'not_required' && <p className="p2-muted">{c.note || 'Не требуется'} — в итог не входит.</p>}
           {c.gap && <p>Чего не хватило: {c.gap}</p>}

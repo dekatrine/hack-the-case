@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, ArrowRight, BookOpen, FileUp } from 'lucide-react';
 import { api2 } from '../api/client.js';
-import { track } from '../api/analytics.js';
+import { track2 as track } from './track2.js';
 import '../interviews/interview.css';
 import './practice2.css';
 

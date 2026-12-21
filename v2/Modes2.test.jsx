@@ -27,6 +27,7 @@ const evaluation = { version: { rubric: '2.0', source: 'local' }, total: 87.5, c
 
 beforeEach(() => {
   localStorage.clear();
+  localStorage.setItem('htc_consent_v1', '1');
   api2.cases.mockResolvedValue({ cases: [caseCard] });
   api2.attempts.mockResolvedValue({ attempts: [] });
   api2.industries.mockResolvedValue({ industries: [] });

@@ -204,6 +204,14 @@ def detect(world: CaseWorld, state: dict, text: str) -> dict:
             actions["unknown"].append(unknown_hit)
             continue
         if wants:
+            # «Покажите воронку и разрез по группам»: каждая часть — отдельный запрос
+            pieces = [p for p in re.split(r"\s+и\s+|,\s*|;\s*", unit) if len(p.strip()) > 3]
+            if len(pieces) > 1:
+                for piece in pieces:
+                    piece_scores = sorted(((stems_score(piece, f.triggers), f) for f in world.facts if f.reveal != "hidden"), key=lambda x: -x[0])
+                    if piece_scores and piece_scores[0][0] > 0:
+                        best_piece = [f for sc, f in piece_scores if sc == piece_scores[0][0] and f.id not in state["revealed"]][:1]
+                        actions["requests"].extend(f.id for f in best_piece)
             matched = [(score, f) for score, f in scores if score > 0]
             fresh = [(score, f) for score, f in matched if f.id not in state["revealed"]]
             pool = fresh or matched
